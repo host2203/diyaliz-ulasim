@@ -83,6 +83,12 @@ değişimleri izliyoruz, tansiyon ölçtüğümüzü iddia etmiyoruz" deyin.
 hipotansiyona odaklanmaktadır. Seans sonrası ulaşım sürecinde hastanın
 izlenmesine yönelik bir çalışmaya rastlanmamıştır."
 
+**Olay sıklığı hakkında dikkat (provada ortaya çıktı):** "Hiç veri yok" demeyin.
+Seans **içi** hipotansiyonun ve seans **sonrası** ortostatik hipotansiyonun
+sıklığı literatürde çalışılmış. Bulamadığımız şey, **yolculuk sırasındaki**
+olayların sıklığı. Sunumdan önce seans içi ve seans sonrası için birer kaynak
+okuyun ki rakam sorulursa söyleyebilin.
+
 ---
 
 ## 3. Araştırma soruları ve hipotezler
@@ -131,6 +137,19 @@ izlenmesine yönelik bir çalışmaya rastlanmamıştır."
 - `firestore.rules`: Raspberry Pi için ayrı bir servis hesabı ya da
   Cloud Function üzerinden yazma. Pi'ye geniş yetkili anahtar koymayın.
 - **Firestore'a ham sağlık verisi yazılmayacak** (PLAN.md 2.1 ile uyumlu).
+- **Uyarı olayı da sağlık verisidir.** "D03'te seviye 2 uyarı" bilgisi,
+  Firebase'deki `users` kaydıyla eşleştirilebildiği için kimliği belirlenebilir
+  sağlık verisi sayılır. Bu yüzden:
+  - **Araştırma aşamasında Firebase'e gerçek hasta verisi hiç gitmez.** Aşama B
+    gözlemseldir ve uyarı vermez. Firebase entegrasyonu sadece kurgusal demo
+    verisiyle gösterilir.
+  - Bildirim metni sağlık detayı içermez ("Hastanızla ilgilenmeniz gereken bir
+    durum var"). Seviye ve ayrıntı sadece yetkili koordinatörün ekranında görünür.
+  - Olay kaydında isim değil hasta kodu bulunur (takma ad). Kod–kimlik eşleştirmesi
+    ayrı ve erişimi kısıtlı tutulur.
+  - Ürün aşamasında sağlık olayları Türkiye'de barındırılan bir sunucuda tutulur
+    ya da güncel KVKK yurt dışı aktarım şartları sağlanır. KVKK'nın yurt dışı
+    aktarım hükümleri 2024'te değişti, kesin hüküm için hukuki görüş alın.
 
 ### 4.2 Bağlantı tablosu (bileklik)
 | Bileşen | Pin | ESP32-C3 SuperMini |
@@ -369,8 +388,20 @@ toplama fonksiyonlarını siz yazacaksınız. `handle_alert` için:
 Yukarıdaki %20, %30 gibi değerler **başlangıç tahminidir**, bilimsel değildir.
 Doğru yaklaşım:
 1. Aşama A verisiyle (sağlıklı gönüllüler) eşikleri ROC eğrisinden seçin.
-2. Raporda "eşikler pilot veriden ROC analiziyle belirlendi" yazın.
-3. Kural tabanlı skoru, lojistik regresyon ile karşılaştırın. Basit modeli
+2. **Eşik seçim ölçütünü belirtin.** Önerilen: "yanlış alarmı saatte 1'in
+   altında tutan en yüksek duyarlılık". Alternatif: Youden indeksi
+   (duyarlılık + özgüllük − 1'in en büyük olduğu nokta).
+3. **Aşırı uyumu (overfitting) önleyin.** Eşiği seçtiğiniz veride başarıyı
+   ölçmeyin. **Kişi bazlı çapraz doğrulama** yapın: her seferinde bir gönüllüyü
+   dışarıda bırakın, eşiği diğerleriyle seçin, dışarıdaki kişide test edin.
+4. **Olay (altın standart) tanımı:** KDOQI'ye dayalı olarak seans sonu değerine
+   göre sistolikte ≥20 mmHg veya ortalama arter basıncında ≥10 mmHg düşüş.
+   İkincil sonlanım: hastanın bildirdiği belirtiler.
+5. **Zaman eşleştirmesi:** Manşonlu ölçüm aralıklıdır. Her referans ölçümünü,
+   öncesindeki 1–2 dakikalık sistem çıktısıyla eşleştirin.
+6. Raporda "eşikler pilot veriden ROC analiziyle, kişi bazlı çapraz doğrulamayla
+   belirlendi" yazın.
+7. Kural tabanlı skoru, lojistik regresyon ile karşılaştırın. Basit modeli
    seçmeniz bir zayıflık değil, açıklanabilirlik avantajıdır.
 
 ---
@@ -413,6 +444,21 @@ bulunur.
    "girişimsel olmayan" sayılır ve etik onay kolaylaşır.
 5. Hasta başına 3–5 yolculuk.
 
+**Güvenlik protokolü (hasta güvenliğini cihaz değil insan sağlar):**
+- Standart bakım hiç değişmez. Hemşire değerlendirmesi ve taburculuk kuralları
+  aynen sürer. Hasta çalışmaya katıldığı için hiçbir şeyden mahrum kalmaz.
+- Araçtaki araştırmacı belirtileri gözler. Hasta "kötüyüm" derse **cihazdan
+  bağımsız** standart prosedür uygulanır: araç güvenli yerde durur, 112 aranır,
+  merkeze bilgi verilir.
+- Cihazın doğruluğu henüz bilinmediği için alarmıyla klinik müdahale yapılmaz.
+  Bu, onam formunda da yazar. Doğrulanmamış cihazla müdahale etmek yanlış alarm
+  riski taşır ve çalışmayı girişimsel hale getirir (klinik denge / equipoise).
+
+**Tesadüfi bulgu politikası:** Sonradan yapılan analizde dikkat çekici bir bulgu
+görülürse ne yapılacağı etik kurul başvurusunda önceden tanımlanır. Örneğin:
+nefrolog danışmana bildirilir, o da hastanın hekimiyle paylaşır. Kafadan değil,
+onaylı protokole göre hareket edilir.
+
 **Örneklem:** 8–15 hasta × 3–5 yolculuk = 24–75 yolculuk. Bu bir fizibilite
 çalışmasıdır. Raporda böyle yazın.
 
@@ -425,7 +471,8 @@ bulunur.
 | KH doğruluğu | AS3 | Ortalama mutlak hata (MAE), Bland-Altman (ortalama fark ± 1,96 SD), Pearson/Spearman r |
 | Artefakt ayıklamanın etkisi | AS2 | Aynı pencerelerde ayıklamalı vs ayıklamasız hata → Wilcoxon işaretli sıralar testi |
 | Kullanılabilir veri oranı | AS1 | Yol tipine göre oran, %95 güven aralığı |
-| Risk skoru ayırt ediciliği | AS4 | ROC eğrisi, AUC, duyarlılık, özgüllük, saatlik yanlış alarm |
+| Risk skoru ayırt ediciliği | AS4 | ROC eğrisi, AUC (**%95 güven aralığıyla, ör. bootstrap**), duyarlılık, özgüllük, saatlik yanlış alarm. Eşik seçimi ve test için kişi bazlı çapraz doğrulama |
+| Adaptif filtrenin etkisi | AS2 | Filtre öncesi/sonrası kullanılabilir pencere oranı ve KH hatası (yol tipine göre), Wilcoxon |
 | Uyarı gecikmesi | — | Belirti başlangıcı ile uyarı arasındaki süre (medyan, çeyrekler) |
 
 **Tekrarlanan ölçüm uyarısı:** Aynı kişiden birden fazla ölçüm var. Hepsini
@@ -474,7 +521,7 @@ karma etkiler modeli kullanın. Jüride istatistik bilen biri varsa bunu sorar.
 |---|---|---|
 | D1 | Hastane etik kurulu zamanında onay vermiyor | Aşama 0 + A ile proje tamamlanır. Aşama B "gelecek çalışma" olur. Raporda baştan "iki aşamalı tasarım" diye yazın. |
 | D2 | Hiçbir diyaliz merkezi işbirliği yapmıyor | Özel diyaliz merkezlerine, il sağlık müdürlüğüne, böbrek hastaları derneğine başvurun. Olmazsa Aşama A'yı araçta yapıp ulaşım senaryosunu orada test edin. |
-| D3 | Araçta PPG sinyali çok kötü | Parmak tipi PPG'ye geçin (sinyal daha güçlü). LED akımını artırın. Kişiye özel artefakt modeli için adaptif filtre (LMS, referans: araç ivmesi) deneyin. Bu çözüm sürecini raporda "yaşanan zorluk" olarak anlatın. |
+| D3 | Araçta PPG sinyali çok kötü | Parmak tipi PPG'ye geçin (sinyal daha güçlü). LED akımını artırın. Adaptif filtre (NLMS) deneyin: **referans sinyal bilekteki ivmeölçer olmalı**, çünkü PPG artefaktı sensörün deriye göre kaymasından oluşur. Araç ivmesi gürültünün kaynağını (yol mu, hasta mı) ayırmak ve pencere ayıklama kararı için kullanılır; istenirse çok girişli referansa eklenir. Filtre öncesi/sonrası kullanılabilir pencere oranını raporlayın. Sınırlılık: yol titreşimi kalp hızı bandına (~0,7–3 Hz) düşerse filtre zorlanır. Bu dönemlerde hasta butonu her zaman aktiftir. Bu çözüm sürecini raporda "yaşanan zorluk" olarak anlatın. |
 | D4 | BLE bağlantısı aracın içinde kopuyor | Bileklik veriyi kendi belleğinde tamponlasın (birkaç dakikalık), bağlantı gelince göndersin. `seq` ile kayıp ölçülsün. |
 | D5 | 5 bilekliği aynı anda Pi 4 kaldırmıyor | Pi 4 genellikle kaldırır. Kaldırmazsa paket hızını düşürün (bileklikte özellik çıkarıp sadece 1 sn'lik özet gönderin). |
 | D6 | Yanlış alarm çok fazla | Seviye 1'i sadece hastaya (titreşim) gönderin, şoföre gitmesin. Uyarı için iki ardışık pencere şartı koyun. Kullanılamaz pencerelerde karar vermeyin. |
@@ -499,9 +546,11 @@ C: Klinik olarak doğrulanmış değil, biz de iddia etmiyoruz. Tansiyon düşme
 eşlik eden kalp hızı, perfüzyon ve HRV değişimlerini izliyoruz.
 
 **S3. Hareket halindeki araçta PPG sinyali bozulmaz mı?**
-C: Bozulur. Bu yüzden araçta ikinci bir ivmeölçer var. Bilek ve araç hareketini
-ayırıyor, gürültülü pencereleri atıyoruz. Kullanılabilir pencere oranını yol
-tipine göre ölçtük: [sonuç].
+C: Bozulur. Bilekteki ivmeölçer hem hasta hem araç hareketini ölçüyor, araçtaki
+ikinci ivmeölçer sadece araç hareketini. Böylece gürültünün kaynağını
+ayırıyoruz. Bilek ivmesini referans alan adaptif filtreyle artefaktı azaltıyor,
+sinyal kalite indeksi düşük pencerelerde karar vermiyoruz. Kullanılabilir pencere
+oranını yol tipine göre ölçtük: [sonuç]. (Ayrıntılı cevap: bölüm 13, Soru 3–4.)
 
 **S4. Beta bloker kullanan hastada kalp hızı artmaz, ne yapıyorsunuz?**
 C: Tek değişkene güvenmiyoruz. Perfüzyon indeksi ve hastanın kendi bildirimi de
@@ -520,8 +569,11 @@ C: Saatte [x]. Seviye 1 uyarılar sadece hastaya gidiyor, şoföre gitmiyor. Bu
 tasarım yanlış alarmların sürüş güvenliğini etkilemesini önlüyor.
 
 **S8. Veriler nerede saklanıyor?**
-C: Ham veri sadece araçtaki cihazda, şifreli diskte. Buluta sadece "hasta kodu,
-uyarı seviyesi, zaman" gidiyor. Kimlik bilgisi yok.
+C: Ham veri sadece araçtaki cihazda, şifreli diskte. Uyarı olayının da sağlık
+verisi olduğunun farkındayız: araştırma aşamasında Firebase'e gerçek hasta verisi
+hiç gitmiyor, entegrasyonu kurgusal veriyle gösteriyoruz. Ürün aşamasında
+bildirimler sağlık detayı içermeyecek, kayıtlar takma adla tutulacak. (Ayrıntılı
+cevap: bölüm 13, Soru 7.)
 
 **S9. Sistem kaç para?**
 C: Bileklik başı [x] $, araç merkezi [y] $. Bir servis aracı için toplam [z] $.
@@ -564,7 +616,472 @@ C: Belge numarası. Yoksa hangi aşamada olduğunu ve B planını söyleyin.
 
 ---
 
-## 13. Kaynaklar
+## 13. Jüri provası (1. tur)
+
+Bu bölüm, sohbette yaptığımız jüri provasının kaydıdır. Her soru için jürinin
+sorusu, sizin provadaki cevabınız, değerlendirme ve daha güçlü bir örnek cevap
+yer alır. Örnek cevapları **kendi cümlelerinize çevirin**, ezberlenmiş metin gibi
+okumayın. Köşeli parantezli yerleri gerçek sonuçlarınızla doldurun.
+
+**Cevap kalıbı (her soruda kullanın, hedef 20–30 saniye):**
+1. Kabul et ("Haklısınız hocam...")
+2. Cevap ver
+3. Kanıt veya rakam ekle
+4. Sınırı söyle
+
+---
+
+### Soru 1 — Klinik gerekçe
+**Jüri üyesi (nefrolog):**
+> "Sunumunuz için teşekkürler. İlk sorum şu: Hasta seans bitiminde zaten hemşire
+> tarafından değerlendiriliyor, tansiyonu ölçülüyor ve ancak durumu stabilse
+> taburcu ediliyor. O halde eve dönüş yolculuğunda neden ayrıca bir izleme
+> sistemine ihtiyaç olsun? Bu sistemin klinik gerekçesi nedir?"
+
+**Provadaki cevabınız:** "Seans sonu ölçüm tek bir an, yolda tansiyon düşebilir."
+
+**Değerlendirme: 4/10.** Ana fikir doğru, ama bu haliyle jüriyi ikna etmez. Tek
+cümle olduğu için savunmaya geçmiş gibi duruyor ve jüri hemen "Kanıtınız var mı?"
+diye üstünüze gelir.
+
+**Doğru yaptığınız:** Asıl noktayı, yani seans sonu ölçümün tek bir anı
+yansıttığını yakaladınız.
+
+**Eksik bıraktıklarınız:**
+1. **Neden düşebileceğini anlatmadınız.** Fizyolojik mekanizmayı söylemeniz
+   gerekiyordu: sıvı çekimi, plazmanın damara geri dolumunun gecikmesi, ayağa
+   kalkınca oluşan ortostatik değişim, otonom sinir sistemi bozukluğu.
+2. **Hemşirenin işini küçümsüyormuş gibi algılanma riski var.** Karşınızda bir
+   nefrolog oturuyor. Önce mevcut uygulamayı kabul edin, sonra boşluğu gösterin.
+3. **Ulaşım boyutunu söylemediniz.** Bu sizin özgün yönünüz: araçta 4–6 hasta
+   var ve şoför araç kullanırken onları izleyemez.
+4. **Haddini bilen bir kapanış eksik.** "Sistemimiz klinik değerlendirmenin yerini
+   almıyor, merkezden eve kadar olan boşluğu dolduruyor" gibi bir cümle jüriyi
+   rahatlatır.
+
+**Daha güçlü bir cevap:**
+> "Haklısınız hocam, hemşire değerlendirmesi standart ve çok değerli. Ancak bu
+> değerlendirme tek bir an. Hasta sonrasında kalkıyor, yürüyor, araca biniyor.
+> Ultrafiltrasyon sonrasında plazma geri dolumu gecikebiliyor ve özellikle otonom
+> disfonksiyonu olan diyabetik hastalarda ortostatik değişimler yolda
+> gelişebiliyor. Üstelik servis aracında birden fazla hasta var ve şoför araç
+> kullanırken onları izleyemez. Sistemimiz klinik değerlendirmenin yerine
+> geçmiyor. Merkezden eve kadar olan izlenmeyen süreyi kapatıyor."
+
+**Uzunluk ayarı:** 20–30 saniye ideal. Çok kısa cevap hazırlıksız, çok uzun cevap
+kaçamak gibi görünür.
+
+---
+
+### Soru 2 — Olay sıklığı, maliyet ve yanlış alarm
+**Aynı jüri üyesi, üstüne gidiyor:**
+> "Peki, diyaliz sonrası yolculukta tansiyon düşmesinin ne sıklıkta yaşandığını
+> biliyor musunuz? Literatürde bununla ilgili bir veri var mı? Eğer bu olay çok
+> nadirse, böyle bir sistemin maliyetini ve yanlış alarm yükünü nasıl haklı
+> çıkarırsınız?"
+
+**Provadaki cevabınız:** "Kesin sıklık verisi yok, bu yüzden fizibilite çalışması
+yapıyoruz."
+
+**Değerlendirme: 6/10.** Dürüst bir cevap ve dürüstlük artı puan. Bilmediğinizi
+uydurmadınız ve fizibilite çalışmasına bağladınız, bu doğru bir hamle. Ama iki
+sorun var.
+
+**1. "Kesin veri yok" demek fazla geniş.** Jüri şöyle düşünebilir: "Literatürü
+taramamışlar."
+- Seans **içi** hipotansiyon için literatürde sıklık oranları var.
+- Diyaliz **sonrası** ortostatik hipotansiyon da çalışılmış bir konu.
+- Bulamadığımız şey, **yolculuk sırasındaki** olayların sıklığı.
+
+Bu ayrımı yapmak literatüre hâkim olduğunuzu gösterir. Rapora koymadan önce seans
+içi ve seans sonrası için birer kaynak okuyun ki rakam sorulursa söyleyebilin.
+
+**2. Sorunun ikinci yarısını cevapsız bıraktınız.** Jüri "nadirse maliyeti ve
+yanlış alarmı nasıl haklı çıkarırsınız?" diye de sordu. Jüri cevapsız kalan
+kısmı fark eder. Elinizde üç güçlü cevap vardı:
+- **Maliyet:** Sistem ucuz. Önlenecek tek bir acil olay bile maliyeti karşılar
+  (başa baş hesabı).
+- **Yanlış alarm:** Çok seviyeli uyarı. Seviye 1 sadece hastaya titreşim olarak
+  gider, şoföre ulaşmaz. Bu sayede yanlış alarm sürüşü etkilemez.
+- **Nadirlik:** Olay nadir olsa bile, gerçekleştiğinde sonucu ağır olabilir.
+  Düşme, kırık ve acil başvuru gibi. Mühendislikte risk olasılık ile sonucun
+  şiddetinin çarpımıdır.
+
+**Daha güçlü bir cevap:**
+> "Seans içi hipotansiyon ve seans sonrası ortostatik hipotansiyon literatürde
+> çalışılmış, ancak özellikle yolculuk sırasındaki sıklığa dair bir veri
+> bulamadık. Çalışmamızın bir amacı da bu konuda ilk veriyi üretmek. Maliyete
+> gelince, sistem araç başına birkaç yüz dolar ve tek bir acil başvuruyu önlemek
+> bile bu maliyeti karşılıyor. Yanlış alarm yükünü de çok seviyeli uyarıyla
+> azaltıyoruz: ilk seviye sadece hastaya titreşim olarak gidiyor, şoföre
+> ulaşmıyor."
+
+---
+
+### Soru 3 — Hareket artefaktı ve sinyal kalitesi
+**İkinci jüri üyesi (elektronik mühendisi):**
+> "Teknik tarafa geçelim. PPG sensörleri hareket artefaktına çok duyarlıdır.
+> Hareket halindeki bir araçta, yol sarsıntısı, fren, viraj varken bilekten
+> güvenilir bir PPG sinyali alabildiğinizi nasıl gösterdiniz? Sinyal kalitesini
+> nasıl ölçtünüz?"
+
+**Provadaki cevabınız:** "Araçta ikinci ivmeölçerle gürültülü pencereleri
+ayıklıyoruz."
+
+**Değerlendirme: 5/10.** Doğru yöntemi söylediniz, ama soru "**nasıl
+gösterdiniz** ve **nasıl ölçtünüz**" idi. Siz sadece ne yaptığınızı anlattınız.
+Mühendis jüri kanıt ve sayı ister.
+
+**Eksik bıraktıklarınız:**
+1. **İkinci ivmeölçerin neden gerektiğini açıklamadınız.** Bilekteki ivmeölçer hem
+   hastanın hem aracın hareketini birlikte ölçer. Araçtaki ivmeölçer sadece araç
+   hareketini verir. İkisini karşılaştırınca gürültünün hastadan mı yoldan mı
+   geldiğini ayırabilirsiniz. Projenin akıllıca kısmı bu, mutlaka söyleyin.
+2. **Sinyal kalitesini neyle ölçtüğünüzü söylemediniz.** Elinizde bir sinyal
+   kalite indeksi var: atımlar arası sürenin tutarlılığı ve hareket eşikleri.
+3. **Kanıt yok.** Aşama 0'daki deneyi anlatmanız gerekiyordu: üç yol tipi,
+   referans oksimetre, kullanılabilir pencere oranı ve kalp hızı hatası.
+   Sonuçlarınız elinizdeyse rakam verin.
+4. **Ayıklamanın bedelini söylemediniz.** Jüri hemen şunu sorar: "Pencereleri
+   atıyorsanız o sürede kör kalmıyor musunuz?" Bunu önceden kendiniz söylemek
+   güçlü durur.
+
+**Daha güçlü bir cevap:**
+> "Haklısınız, en büyük teknik zorluğumuz bu oldu. Bilekteki ivmeölçer hem hasta
+> hem araç hareketini ölçüyor. Araca koyduğumuz ikinci ivmeölçer ise sadece araç
+> hareketini veriyor. Böylece gürültünün kaynağını ayırabiliyoruz. Her 30
+> saniyelik pencerede bir sinyal kalite indeksi hesaplıyoruz ve eşiği geçemeyen
+> pencerelerde karar vermiyoruz. Bunu şehir içi, bozuk yol ve otoyolda referans
+> oksimetreyle test ettik. Kullanılabilir pencere oranı sırasıyla yüzde [x], [y],
+> [z] çıktı, kalp hızı hatası ise [w] atım/dakika. Pencere atmanın bir bedeli var,
+> o sürede karar vermiyoruz. Ama hastanın kendi bildirim butonu her zaman aktif."
+
+**Önemli:** Köşeli parantezli yerleri sunuma kadar gerçek sonuçlarınızla
+doldurmanız gerekiyor. Rakamsız cevap bu jüri üyesini tatmin etmez.
+
+---
+
+### Soru 4 — Adaptif filtre
+**Aynı jüri üyesi, üstüne gidiyor:**
+> "Bozuk yolda pencerelerin büyük kısmını atıyorsanız, en riskli anlarda sistem
+> fiilen kapalı olabilir. Bunu nasıl çözüyorsunuz? Sadece atmak yerine artefaktı
+> gerçekten temizleyen bir yöntem denediniz mi?"
+
+**Provadaki cevabınız:** "Adaptif filtreyle araç ivmesini referans alıp artefaktı
+temizliyoruz."
+
+**Değerlendirme: 6/10.** Doğru terimi kullandınız ve "sadece atmıyoruz" demeniz
+iyi. Ama bu cevapta bir **teknik hata** var.
+
+#### ⚠️ Düzeltme: Referans sinyal araç ivmesi değil, bilek ivmesi olmalı
+- Adaptif filtrenin (LMS/NLMS) çalışması için referans sinyal, PPG'deki gürültüyle
+  **ilişkili** olmalı.
+- PPG'deki hareket artefaktı, sensörün **bilekteki deriye göre** kaymasından
+  oluşur. Bu yüzden bu gürültüyle en ilişkili sinyal **bilekteki ivmeölçerdir**.
+- Araç ivmesi gürültünün **kaynağıdır** ama sensöre ulaşana kadar kol, gövde ve
+  koltuk üzerinden değişir. Tek başına referans olarak zayıf kalır.
+- **Doğru tasarım:** Bilek ivmesi adaptif filtrenin referansı olur. Araç ivmesi
+  ise gürültünün kaynağını ayırmak ve pencere ayıklama kararı vermek için
+  kullanılır. İsterseniz ikisi birlikte çok girişli referans olarak da
+  denenebilir.
+- Bu hata ilk olarak bu dosyanın D3 senaryosunda vardı ("referans: araç ivmesi").
+  **D3 senaryosu düzeltildi.**
+
+Elektronik mühendisi jüri üyesi bu hatayı büyük ihtimalle yakalardı.
+
+#### Diğer eksikler
+1. **"Temizliyoruz" dediniz, yaptınız mı?** Denemediyseniz "deniyoruz" ya da
+   "planlıyoruz" deyin. Jüri hemen "sonuç ne?" diye sorar.
+2. **Sonuç yok.** Filtreden önce ve sonra kalp hızı hatası ile kullanılabilir
+   pencere oranı. Önce/sonra karşılaştırması tam olarak bu sorunun cevabı.
+3. **Sınırlılık:** Yol titreşiminin bir kısmı kalp hızıyla aynı frekans
+   aralığına (yaklaşık 0,7–3 Hz) düşerse filtre zorlanır. Bunu kendiniz
+   söylerseniz konuya hâkim olduğunuz görünür.
+4. **Kör kalma sorusunun tam cevabı:** Filtre her şeyi kurtarmaz. Bu yüzden
+   hastanın butonu her zaman açık. Ayrıca araç sarsıntılı yoldan çıkınca sistem
+   hemen yeniden değerlendirme yapar. En riskli dönem, yani seans sonrası ilk
+   dakikalar, genellikle şehir içi yolculuğa denk gelir.
+
+**Daha güçlü bir cevap:**
+> "Sadece pencere atmıyoruz. Bilekteki ivmeölçeri referans alan NLMS adaptif
+> filtreyle artefaktı azaltmayı deniyoruz. Araç ivmesini ise gürültünün yoldan mı
+> hastadan mı geldiğini ayırmak için kullanıyoruz. Bozuk yolda filtre öncesi
+> kullanılabilir pencere oranı yüzde [x] iken filtre sonrası yüzde [y] oldu.
+> Sınırımızın da farkındayız: titreşim kalp hızı bandına düşerse filtre
+> zorlanıyor. Bu dönemlerde hasta butonu her zaman aktif ve sistem karar
+> veremediğini açıkça kaydediyor."
+
+---
+
+### Soru 5 — Eşikler ve altın standart
+**Üçüncü jüri üyesi (biyoistatistik / yöntem):**
+> "Risk skorunuzda kalp hızında yüzde 20 artış, perfüzyon indeksinde yüzde 30
+> düşüş gibi eşikler kullanıyorsunuz. Bu eşikleri nereden belirlediniz? Ve
+> sisteminizin doğru alarm verdiğini neye göre değerlendiriyorsunuz, altın
+> standardınız ne?"
+
+**Provadaki cevabınız:** "Pilot veride ROC analiziyle belirliyoruz, altın standart
+referans tansiyon."
+
+**Değerlendirme: 7/10.** Şu ana kadarki en iyi cevabınız. Kısa, doğru terimler ve
+somut bir altın standart. Bir yöntem uzmanı ise şu üç noktaya takılır.
+
+#### 1. Aşırı uyum (overfitting) riski
+Eşiği pilot veride ROC ile seçip **aynı veride** başarıyı ölçerseniz sonuç
+olduğundan iyi çıkar. Jüri bunu kesin sorar. Cevabınız hazır olsun:
+- Eşik **eğitim** verisinde seçilir, başarı **ayrı** bir veride ölçülür.
+- Veri azsa **kişi bazlı çapraz doğrulama** yapılır: her seferinde bir gönüllü
+  dışarıda bırakılır, eşik diğerleriyle seçilir ve dışarıdaki kişide test edilir.
+- Eşik seçim ölçütünü de söyleyin. Örneğin Youden indeksi (duyarlılık +
+  özgüllük − 1'in en büyük olduğu nokta), ya da "yanlış alarmı saatte 1'in
+  altında tutan en yüksek duyarlılık". İkincisi sizin probleminize daha uygun ve
+  gerekçesi güçlü.
+
+#### 2. Altın standardın tanımı eksik
+"Referans tansiyon" dediniz ama hangi düşüşü olay sayıyorsunuz? Bunu net söyleyin:
+> "Olay tanımımız KDOQI'ye dayanıyor: seans sonu değerine göre sistolikte 20 mmHg
+> veya ortalama arter basıncında 10 mmHg düşüş. İkincil sonlanım olarak hastanın
+> bildirdiği belirtileri de kullanıyoruz."
+
+#### 3. Referans ölçümün seyrekliği (dürüst sınırlılık)
+- Manşonlu tansiyon aleti sürekli ölçmez, birkaç dakikada bir ölçer. Sizin
+  sisteminiz ise her 5 saniyede bir karar veriyor. **Zaman eşleştirmesi** bu
+  yüzden önemli: her referans ölçümü, öncesindeki 1–2 dakikalık sistem
+  çıktısıyla eşleştiriyorsunuz.
+- Aşama B'de tansiyon sadece yolculuk başında ve sonunda ölçülüyor. Yani yolculuk
+  ortasındaki gerçek durumu bilmiyorsunuz. Bunu kendiniz söyleyin.
+- Örneklem küçük olduğu için AUC'yi **güven aralığıyla** verin (ör. bootstrap
+  ile). "AUC 0,82" yerine "AUC 0,82 (%95 GA: 0,70–0,91)" demek ciddi bir fark
+  yaratır.
+
+**Daha güçlü bir cevap:**
+> "Eşikler şu an başlangıç tahmini. Kesin eşikleri pilot veride ROC analiziyle,
+> yanlış alarmı saatte birin altında tutan en yüksek duyarlılığa göre seçiyoruz.
+> Aşırı uyumu önlemek için kişi bazlı çapraz doğrulama yapıyoruz, yani eşik test
+> edilen kişinin verisi görülmeden belirleniyor. Altın standardımız KDOQI tanımına
+> göre referans tansiyon düşüşü, ikincil sonlanımımız hastanın bildirdiği
+> belirtiler. Sınırlılığımız şu: referans ölçüm aralıklı, bu yüzden sistem
+> çıktısını önceki iki dakikayla eşleştiriyoruz ve AUC'yi güven aralığıyla
+> raporluyoruz."
+
+---
+
+### Soru 6 — Etik ikilem: uyarı vermeyen gözlemsel tasarım
+**İlk jüri üyesi (nefrolog):**
+> "Aşama B'de sisteminizin sadece kayıt yaptığını, hastaya ve şoföre uyarı
+> vermediğini söylediniz. Peki kayıt sırasında sisteminiz bir hastada ciddi bir
+> risk tespit ederse ve siz bunu verilerde sonradan görürseniz ne olacak? Yani
+> elinizde uyarı verebilecek bir sistem varken uyarı vermemek etik midir?"
+
+**Provadaki cevabınız:** "Kritik bulgu görürsek hemşireye ve hastaya hemen haber
+veriyoruz."
+
+**Değerlendirme: 4/10.** Niyetiniz doğru, hastayı korumak istiyorsunuz. Ama bu
+cevap **kendi tasarımınızla çelişiyor** ve jüri bunu yakalar.
+
+#### Cevaptaki iki sorun
+**1. "Hemen" mümkün değil.** Soru, riski verilerde **sonradan** görmenizle
+ilgiliydi. Aşama B'de sistem uyarı vermediği için veriyi yolculuktan sonra analiz
+ediyorsunuz. Bu durumda hasta çoktan evine varmış olur, "hemen haber vermek" diye
+bir seçenek yoktur.
+
+**2. Doğrulanmamış cihaza göre müdahale etmek de etik sorun.** Sistemin doğruluğu
+henüz bilinmiyor, zaten çalışmanın amacı bunu ölçmek. Doğrulanmamış bir cihazın
+alarmıyla hastaya müdahale ederseniz:
+- Yanlış alarmla hastayı gereksiz yere korkutabilir veya gereksiz işleme
+  yönlendirebilirsiniz.
+- Çalışma "gözlemsel" olmaktan çıkar ve "girişimsel" olur. Etik onayınızın
+  kapsamı değişir.
+
+#### Doğru cevabın mantığı
+Hastanın güvenliğini **cihaz değil, insan** sağlar. Çalışmanın etik gerekçesi
+buna dayanır:
+- **Standart bakım hiç değişmiyor.** Hemşire değerlendirmesi ve taburculuk
+  kuralları aynen sürüyor. Hasta çalışmaya katıldığı için hiçbir şeyden mahrum
+  kalmıyor.
+- **Araçta bir araştırmacı var.** Protokolünüzde zaten yazıyor. Araştırmacı
+  belirtileri gözlüyor ve hasta "kötüyüm" derse **standart prosedür** işliyor:
+  araç güvenli yerde durur, 112 aranır, merkeze bilgi verilir. Bu, cihazdan
+  bağımsız bir güvenlik ağıdır.
+- **Sistemin doğruluğu bilinmiyor.** Klinik karar için kullanılamayacağı onam
+  formunda da yazıyor. Doğruluk kanıtlanmadan uyarı vermemek etik açıdan daha
+  doğrudur. Bu kavrama klinik araştırmalarda **"klinik denge" (equipoise)** denir.
+- **Tesadüfi bulgu politikası önceden belirlenmiş.** Analizde dikkat çekici bir
+  bulgu görülürse ne yapılacağı (ör. nefrolog danışmana bildirim) etik kurul
+  başvurusunda tanımlanır ve kurul onaylar. Bunu kafanızdan değil, onaylı
+  protokole göre yaparsınız.
+
+**Daha güçlü bir cevap:**
+> "Hocam, hastanın güvenliğini cihaza bırakmıyoruz. Standart bakım hiç değişmiyor
+> ve her yolculukta araçta bir araştırmacı bulunuyor. Hasta belirti bildirirse
+> cihazdan bağımsız olarak standart acil prosedürü uyguluyoruz. Cihazın doğruluğu
+> henüz kanıtlanmadığı için, onun alarmıyla müdahale etmek yanlış alarm riski
+> taşır ve etik açıdan daha sorunlu olur. Sonradan analizde dikkat çekici bir
+> bulgu görürsek ne yapacağımız etik kurul onaylı protokolümüzde tanımlı:
+> nefrolog danışmanımıza bildiriyoruz, o da hastanın hekimiyle paylaşıyor."
+
+**Not:** Bu soru, etik kuruldan da gelebilir. Başvuru dosyanızda "tesadüfi bulgu"
+ve "güvenlik" başlıkları mutlaka bulunsun. (Bölüm 6.3'e eklendi.)
+
+---
+
+### Soru 7 — KVKK ve Firebase
+**İkinci jüri üyesi (elektronik mühendisi):**
+> "Sunumunuzda sistemin mevcut bir mobil uygulamaya bağlandığını ve Firebase
+> kullandığınızı gördüm. Firebase'in sunucuları yurt dışında. Sağlık verisi özel
+> nitelikli kişisel veri. KVKK açısından bu mimari nasıl savunulabilir?"
+
+**Provadaki cevabınız:** "Ham veri cihazda kalıyor, Firebase'e sadece uyarı olayı
+gidiyor."
+
+**Değerlendirme: 6/10.** Mimarideki doğru kararı söylediniz ve bu iyi. Ama KVKK
+bilen bir jüri üyesi hemen şunu sorar: **"Uyarı olayı da sağlık verisi değil
+mi?"** Cevap: evet.
+
+#### Neden uyarı olayı da sağlık verisidir?
+- "D03 numaralı hastada seviye 2 sağlık uyarısı, saat 14:32" bir sağlık bilgisi
+  içerir.
+- Firebase'deki `users` koleksiyonunda hastanın adı ve telefonu var. Hasta kodu bu
+  kayıtla eşleştirilebiliyorsa veri **kimliği belirlenebilir** sayılır.
+- Yani ham veriyi cihazda tutmak riski çok azaltır, ama sorunu **tamamen** çözmez.
+
+#### Cevabı güçlendirecek dört nokta
+1. **Çalışmada Firebase'e gerçek veri gitmiyor.** Aşama B gözlemsel, sistem uyarı
+   vermiyor. Firebase entegrasyonu sadece **kurgusal demo verisiyle**
+   gösteriliyor. Bu zaten PLAN.md'deki kararınız ("gerçek veri Firebase'e
+   yüklenmeyecek"). Jürinin sorusunu büyük ölçüde boşa çıkaran en güçlü argüman
+   bu.
+2. **Veri en aza indirilir.** Bildirim metni sağlık detayı içermez, sadece
+   "Hastanızla ilgilenmeniz gereken bir durum var" der. Seviye ve ayrıntı yalnızca
+   yetkili koordinatörün ekranında görünür. Uygulamanızda gizli gecikme
+   gerekçesini bildirime yazmayan bir kural zaten var, aynı mantık.
+3. **Takma ad (pseudonymization).** Olay kaydında isim değil, hasta kodu bulunur.
+   Kod–kimlik eşleştirmesi ayrı ve erişimi kısıtlı tutulur.
+4. **Gerçek ürün aşamasında** sağlık olayları Türkiye'de barındırılan bir
+   sunucuda tutulur veya hukuki yurt dışı aktarım şartları sağlanır. KVKK'nın yurt
+   dışı aktarım hükümleri 2024'te değişti, standart sözleşme gibi yeni
+   mekanizmalar geldi. Kesin hüküm için bir hukukçuya veya KVKK'nın güncel
+   rehberine danışın. Jüriye de "güncel mevzuata göre hukuki görüş alınacak"
+   demeniz yeterli.
+
+**Daha güçlü bir cevap:**
+> "Ham fizyolojik veri sadece araçtaki cihazda, şifreli olarak kalıyor. Ancak
+> uyarı olayının da sağlık verisi olduğunun farkındayız. Bu yüzden araştırma
+> aşamasında Firebase'e gerçek hasta verisi hiç gitmiyor. Saha çalışması
+> gözlemsel ve uyarı vermiyor, Firebase entegrasyonunu sadece kurgusal verilerle
+> gösteriyoruz. Ürün aşamasında bildirim metni sağlık detayı içermeyecek, kayıtlar
+> takma adla tutulacak ve sağlık olayları Türkiye'de barındırılan bir sunucuya
+> taşınacak ya da güncel KVKK yurt dışı aktarım şartları sağlanacak."
+
+---
+
+### Soru 8 — Neden akıllı saat değil?
+**Üçüncü jüri üyesi (yöntem):**
+> "Son bir soru. Bugün piyasada nabız, SpO₂, hatta düşme algılama yapan akıllı
+> saatler var ve birçok hastanın elinde zaten bir akıllı telefon var. Neden kendi
+> bilekliğinizi geliştirdiniz? Hazır bir akıllı saatle aynı işi yapamaz mıydınız?"
+
+**Provadaki cevabınız:** "Akıllı saatin ham PPG verisine erişim yok, diyaliz
+senaryosuna özel tasarladık."
+
+**Değerlendirme: 6/10.** İki doğru noktaya değindiniz: ham veriye erişim ve
+senaryoya özel tasarım. Ama ilk cümle fazla kesin, jüri bunu çürütebilir.
+
+#### "Erişim yok" demek tam doğru değil
+- Tüketici akıllı saatlerin çoğunda ham PPG verisine erişim gerçekten **kapalı
+  veya kısıtlı**.
+- Ama bazı üreticilerin geliştirici veya araştırma SDK'ları ham PPG verebiliyor.
+  Bunlar genellikle iş ortaklığı onayı gerektiriyor ya da araştırma cihazları
+  pahalı.
+- Daha güvenli ifade şu: "Tüketici saatlerinin çoğunda ham PPG'ye erişim kapalı.
+  Erişim verenler ise ya iş ortaklığı onayı istiyor ya da pahalı araştırma
+  cihazları."
+- Hangi saat ve SDK'ların erişim verdiğini sunumdan önce araştırın. Jüri "X
+  markası veriyor ama" derse hazırlıklı olun.
+
+#### Söylemediğiniz güçlü argümanlar
+1. **Hasta profili.** Diyaliz hastaları çoğunlukla yaşlı ve kronik hasta. Önemli
+   bir kısmının akıllı saati yok, olsa bile şarj etmek ve eşleştirmek zor. Basit,
+   tek butonlu bir bileklik bu kullanıcıya daha uygun.
+2. **Çok hastalı servis.** Akıllı saat sahibinin telefonuna bağlanır. Sizin
+   sisteminizde ise bileklikler **araçtaki merkeze** bağlanıyor ve şoför tek bir
+   noktadan bütün hastaları izliyor. Bu, mimari açıdan asıl farkınız.
+3. **Araç ivmeölçeriyle birleştirme.** Saat aracın hareketini bilmez. Sizin
+   sistemde yol gürültüsünü ayırmak için ikinci ivmeölçer var.
+4. **Veri egemenliği.** Saat verisi genellikle üreticinin yurt dışındaki bulutuna
+   gider. Sizin sistemde veri araçtaki cihazda kalıyor.
+5. **Maliyet.** Bir bileklik birkaç on dolar. Akıllı saat bunun birkaç katı.
+6. **Ve en akıllıca kapanış:** "Algoritmamız donanıma bağlı değil. Gelecekte ham
+   veri veren bir saate taşınabilir." Bu cümle "biz saatlere rakip değiliz, yöntem
+   geliştiriyoruz" mesajı verir.
+
+**Daha güçlü bir cevap:**
+> "Tüketici saatlerinin çoğu ham PPG'ye erişim vermiyor, verenler de iş ortaklığı
+> onayı istiyor ya da pahalı. Ama asıl sebep senaryonun kendisi: hastalarımız
+> çoğunlukla yaşlı, saat kullanmıyor. Saatler sahiplerinin telefonuna bağlanırken
+> bizim bileklikler araçtaki tek bir merkeze bağlanıyor ve şoför bütün hastaları
+> tek noktadan izliyor. Araç ivmeölçeriyle gürültü ayırma ve verinin araçta
+> kalması da saatle mümkün değil. Algoritmamız donanımdan bağımsız, ileride ham
+> veri veren bir saate taşınabilir."
+
+---
+
+### Provanın genel değerlendirmesi
+
+| Soru | Konu | Puan |
+|---|---|---|
+| 1 | Klinik gerekçe | 4 |
+| 2 | Olay sıklığı ve maliyet | 6 |
+| 3 | Hareket artefaktı | 5 |
+| 4 | Adaptif filtre | 6 |
+| 5 | Eşikler ve altın standart | 7 |
+| 6 | Etik ikilem | 4 |
+| 7 | KVKK ve Firebase | 6 |
+| 8 | Neden akıllı saat değil | 6 |
+| **Ortalama** | | **~5,5 / 10** |
+
+#### Güçlü yanlarınız
+- **Dürüstsünüz,** bilmediğinizi uydurmuyorsunuz. Jüri bunu çok takdir eder.
+- **Doğru kavramları biliyorsunuz:** ROC, adaptif filtre, altın standart,
+  fizibilite.
+- **Tasarımı kafanızda tutuyorsunuz:** veri ayrımı, ikinci ivmeölçer.
+
+#### Geliştirmeniz gerekenler
+1. **Cevaplarınız çok kısa.** Ortalama tek cümle. Hedef 20–30 saniye. Bunun için
+   şu kalıbı kullanın:
+   - Kabul et ("Haklısınız hocam...")
+   - Cevap ver
+   - Kanıt veya rakam ekle
+   - Sınırı söyle
+2. **Sorunun her parçasını cevaplayın.** 2. soruda maliyeti ve yanlış alarmı
+   atladınız.
+3. **Rakam yok.** Kanıtınız yok gibi görünüyor. Veri toplayınca köşeli parantezli
+   yerleri doldurun ve 5–6 temel rakamı ezberleyin:
+   - kalp hızı hatası
+   - kullanılabilir pencere oranı
+   - AUC
+   - saatlik yanlış alarm
+   - maliyet
+   - örneklem sayısı
+4. **Kendi tasarımınızla çelişmeyin.** 6. soru buna örnekti. Etik protokolünüzü ve
+   güvenlik prosedürünüzü çok iyi bilin.
+5. **Kesin ifadelerden kaçının.** "Hiç veri yok", "erişim yok" gibi ifadeleri jüri
+   tek bir karşı örnekle çürütebilir. "Bulamadık", "çoğunda" gibi ifadeler daha
+   güvenli.
+
+#### Bu provadan sonra dosyada düzeltilenler
+- D3 senaryosu: adaptif filtre referansı **bilek ivmesi** olarak düzeltildi.
+- Bölüm 2: olay sıklığı hakkında "hiç veri yok" yerine doğru ayrım eklendi.
+- Bölüm 4.1: uyarı olayının da sağlık verisi olduğu ve alınan önlemler eklendi.
+- Bölüm 5.3: eşik seçim ölçütü, kişi bazlı çapraz doğrulama, KDOQI olay tanımı ve
+  zaman eşleştirmesi eklendi.
+- Bölüm 6.3: güvenlik protokolü ve tesadüfi bulgu politikası eklendi.
+- Bölüm 7: AUC güven aralığı ve adaptif filtre etkisi analizi eklendi.
+- Bölüm 11: S3 ve S8 cevapları güncellendi.
+
+---
+
+## 14. Kaynaklar
 - [Wearable PPG ile hemodiyalizde tansiyon izleme (MDPI Biomedicines 2024)](https://www.mdpi.com/2227-9059/12/6/1177)
 - [NCT04680039 – Early Warning of Intradialytic Hypotension](https://clinicaltrials.gov/study/NCT04680039)
 - [NCT02264522 – PPG ile ultrafiltrasyon pilotu](https://clinicaltrials.gov/study/NCT02264522)
