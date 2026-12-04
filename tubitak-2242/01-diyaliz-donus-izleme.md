@@ -4,6 +4,196 @@
 
 ---
 
+## ⓪ BU DOSYAYI OKUYAN ASİSTAN İÇİN: ÖNCE BURAYI OKUYUN
+
+Bu dosya, bir öğrencinin bir yapay zekâ asistanıyla birkaç oturum boyunca
+yaptığı çalışmanın **devir teslim belgesidir**. Yeni bir sohbete bu dosya
+yapıştırıldıysa, aşağıdaki bağlamı esas alın ve kullanıcıya her şeyi baştan
+sordurmayın.
+
+### A. Kullanıcı kim, amacı ne?
+- **Kullanıcı:** Bilgisayar mühendisliği öğrencisi. Türkçe konuşur, Türkçe cevap
+  bekler. Teknik terimleri bilir (ROC, adaptif filtre, BLE vb.), ama kısa ve
+  net açıklamayı tercih eder.
+- **Amaç:** **TÜBİTAK 2242 Üniversite Öğrencileri Araştırma Proje Yarışması'nda
+  derece almak.** Proje Arduino/ESP32 ve Raspberry Pi ile yapılabilir olmalı.
+  En önemli ölçüt **özgünlük**; "özgünlük olsun diye özgünlük" değil,
+  kayda değer bir özgünlük istiyor.
+- **Hedef dönem:** 2027 yarışması. 2026'da fikir başvurusu Nisan başı, rapor
+  Nisan sonu, final Haziran ortasıydı. 2027 tarihleri henüz doğrulanmadı.
+- **Elinde olan:** "Diyaliz Ulaşım" adlı çalışan bir Android uygulaması (Kotlin,
+  Firebase Auth + Firestore). Diyaliz hastalarının seans gidiş-dönüş ulaşımını
+  hasta, hasta yakını, koordinatör ve görevli arasında yönetiyor. Durum zinciri:
+  `REQUESTED → PLANNED → ON_THE_WAY → PICKED_UP → AT_CENTER → DROPPED_HOME`.
+  Depo: GitHub `host2203/diyaliz-ulasim`. Bu dosya o deponun `tubitak-2242/`
+  klasöründe, `claude/vigilant-galileo-v7wy0v` dalında duruyor. Uygulamanın
+  kendi kararı (PLAN.md 2.1): **gerçek hasta verisi Firebase'e yüklenmeyecek.**
+
+### B. Bu projeye nasıl gelindi? (Karar geçmişi)
+1. TÜBİTAK 2242'nin 2026'daki 9 ana alanının her biri için 3'er proje (toplam
+   27) önerildi.
+2. 27 proje web üzerinden **özgünlük taramasına** sokuldu (akademik makaleler,
+   patentler, ticari ürünler, Türkçe kaynaklar). Sonuç: 4 proje "gerçek boşluk
+   var" (🟢), 12 proje "fark eklenirse olur" (🟡), 11 proje "zaten yapılmış" (🔴).
+3. En güçlü 4 proje: **(1) bu diyaliz projesi**, (2) küçükbaş hayvanlarda geviş
+   sesi tasması, (3) otizmli öğrenciler için sınıf ışık titreşimi ölçer,
+   (4) kaynak eğitiminde ses + akımla geri bildirim. Her biri için aynı klasörde
+   ayrıntılı dosya var (`02-...`, `03-...`, `04-...`) ve ortak bir rehber
+   (`00-ORTAK-REHBER.md`).
+4. **Kullanıcı diyaliz projesine odaklanmaya karar verdi.** Gerekçe: Literatürde
+   diyaliz **sırasında** izleme var, seans **sonrası yolculukta** izleme
+   bulunamadı (net boşluk) ve kullanıcının elinde bu projeye doğrudan bağlanan
+   çalışan bir uygulama var (uygulanabilirlik ve yaygın etki puanı için büyük
+   avantaj).
+
+### C. Şu anki durum (Aralık 2026 itibarıyla)
+| Konu | Durum |
+|---|---|
+| Proje fikri ve tasarımı | ✅ Bu dosyada ayrıntılı |
+| Özgünlük taraması | ✅ Yapıldı (bölüm 2). Rapora girmeden önce kaynaklar okunmalı. |
+| Maliyet ve ekonomi analizi | ✅ Yapıldı (bölüm ⓪-F) |
+| Jüri provası | ✅ 1. tur yapıldı (bölüm 13), ortalama ~5,5/10 |
+| Danışman | ❓ Bilinmiyor, kullanıcıya sorun |
+| Takım | ❓ Bilinmiyor, kullanıcıya sorun |
+| Etik kurul başvurusu | ❌ Henüz yok. **Kritik yol**, en erken başlanmalı. |
+| Donanım prototipi | ❌ Henüz yok. Kod iskeletleri (bölüm 5) donanımda test edilmedi. |
+| Veri / sonuçlar | ❌ Yok. Dosyadaki `[x]`, `[sonuç]` gibi köşeli parantezli yerler boş. |
+| 2027 şartnamesi | ❌ Henüz okunmadı. Takım büyüklüğü, danışman kuralı, sunum süresi, yapay zekâ kullanımı kuralı **doğrulanmadı.** |
+
+### D. Birlikte nasıl çalışıyoruz? (Asistan için çalışma kuralları)
+1. **Dürüstlük önce gelir.** Rakam, istatistik, yarışma kuralı uydurulmaz.
+   Doğrulanmamış bilgi "⚠️ doğrulayın" diye işaretlenir. Kaynak gösterilir.
+   Bir önceki asistan bir hata yaptıysa (ör. adaptif filtre referansı) açıkça
+   söylenip düzeltilir.
+2. **Kullanıcı "hiçbir şeyi değiştirme, sadece soru soracağım" derse** dosyalara
+   dokunulmaz, sadece sohbette cevap verilir.
+3. **Kullanıcı "dosyaya ekle / düzelt" derse** değişiklik yapılır ve git deposu
+   varsa `claude/vigilant-galileo-v7wy0v` dalına commit edilip gönderilir.
+   Ana dala (main) ve uygulama koduna izinsiz dokunulmaz.
+4. **Rapor metni yazılmaz, hazırlık notu yazılır.** Kullanıcıya her seferinde
+   "kendi cümlelerinizle yazın" hatırlatılır, çünkü yarışmada benzerlik taraması
+   var ve jüri sorularına ancak sindirilmiş bilgiyle cevap verilir.
+5. **Jüri provası formatı** (kullanıcı "prova yapalım" derse):
+   - Asistan jüri üyesi rolüne girer (nefrolog, elektronik mühendisi,
+     biyoistatistikçi). **Tek tek** soru sorar, gerektiğinde üstüne gider.
+   - Kullanıcı cevap verince: **puan (x/10)**, doğru yaptığı, eksik bıraktığı,
+     **daha güçlü örnek cevap**. Sonra sıradaki soru.
+   - Kullanıcı "bitir" deyince genel değerlendirme tablosu.
+   - Kullanıcı isterse soru, cevap ve değerlendirmeler bu dosyaya eklenir
+     (bölüm 13 gibi).
+6. **Cevap uzunluğu:** Kullanıcı kısa cevaplardan hoşlanır. Uzun içerik
+   gerekiyorsa dosyaya yazılır, sohbette özetlenir.
+7. **Mühendislik bakışı:** Kullanıcı maliyet, fayda ve "mühendislik
+   matematiğine uyuyor mu" gibi sorular soruyor. Cevaplarda formül, varsayım ve
+   sınır açıkça gösterilir.
+
+### E. Kullanıcının bilmesi gereken, provada ortaya çıkan zayıf noktalar
+- Cevaplar çok kısa (tek cümle). Hedef 20–30 saniye: **kabul et → cevap ver →
+  kanıt/rakam → sınırı söyle.**
+- Sorunun her parçasını cevaplamıyor (ör. maliyet ve yanlış alarm atlandı).
+- Rakam yok. Veri toplanınca ezberlenecek 6 rakam: kalp hızı hatası, kullanılabilir
+  pencere oranı, AUC, saatlik yanlış alarm, maliyet, örneklem sayısı.
+- Etik soruda kendi tasarımıyla çelişti (bkz. bölüm 13, Soru 6).
+- "Hiç veri yok", "erişim yok" gibi kesin ifadeler kullanıyor. "Bulamadık",
+  "çoğunda" daha güvenli.
+
+### F. Maliyet ve mühendislik ekonomisi (sohbette yapılan analiz)
+**Maliyet:**
+- Asgari kurulum ~150–200 $ (3 bileklik, ödünç Raspberry Pi, telefon hotspotu,
+  tansiyon aleti, oksimetre). İdeal kurulum ~250–400 $ (bölüm 8).
+- **Kısılmaması gerekenler:** klinik olarak doğrulanmış tansiyon aleti
+  (doğrulamanın temeli) ve yedek bileklik.
+- **Kısılabilecekler:** bileklik sayısı (5 → 3), Raspberry Pi ve oksimetre
+  ödünç alınabilir, kutu 3D yazıcıyla basılır.
+- Finansman: üniversite BAP birimi, TÜBİTAK 2209-A, danışman bütçesi, sponsor.
+  2242 bildiğimiz kadarıyla önceden destek değil, derece ödülü veriyor
+  (⚠️ şartnameden doğrulayın).
+
+**Yarışma açısından beklenen değer:**
+```
+Beklenen kazanç = p × Ö + D − M
+Başa baş derece olasılığı: p* = M / Ö
+```
+- M: harcama, Ö: ödül, p: derece olasılığı, D: paraya çevrilemeyen kazançlar
+  (donanımın yeniden kullanımı, bitirme projesi, 2209-A, yayın, özgeçmiş).
+- Örnek (varsayım): M ≈ 15.000 TL, Ö ≈ 150.000 TL → p* ≈ %10. Asgari kurulumla
+  %5'in altına iner. ⚠️ Kur ve 2242 ödül miktarları doğrulanmadı. 150.000 TL
+  başka bir TEKNOFEST şartnamesinden alınmış örnek bir değer.
+- **Asıl maliyet zaman:** 5 kişi × 6 ay × haftada 5 saat ≈ 600 saat (fırsat
+  maliyeti).
+- **Aşamalı harcama (reel opsiyon):** (1) tek bileklik masada ~25 $ → (2) tek
+  bileklik araçta +0 $ → (3) tansiyon aleti + Raspberry Pi +100–170 $ →
+  (4) bileklik sayısını artırma +50–100 $. Her aşamada "devam mı, dur mu?"
+  kararı.
+
+**Ürün açısından (jüri sorabilir, Yaygın Etki bölümüne):**
+```
+Yılda önlenmesi gereken olay sayısı (başa baş): n* = S / C
+S: araç başına sistem maliyeti, C: bir acil olayın maliyeti
+```
+- Tek bir acil başvurunun maliyeti sistem maliyetinden büyükse n* < 1, yani
+  yılda tek bir olay önlemek bile sistemi amorti eder.
+- C için rakam uydurulmamalı. SUT (Sağlık Uygulama Tebliği) fiyatlarından
+  alınmalı. Bulunamazsa formül sembolik bırakılır.
+- İsteğe bağlı: net bugünkü değer (cihaz ömrü ~3 yıl + pil/bakım) ve geri ödeme
+  süresi.
+
+### G. Sıradaki adımlar (öncelik sırasıyla)
+1. Danışman ve **nefrolog eş danışman/işbirlikçi** bulmak (`00-ORTAK-REHBER.md`
+   içinde e-posta şablonu var).
+2. **Etik kurul başvurusu** (Girişimsel Olmayan Klinik Araştırmalar Etik Kurulu).
+   Ocak sonuna kadar yapılmazsa Aşama B "gelecek çalışma" olur, proje Aşama 0 + A
+   ile tamamlanır.
+3. 2027 şartnamesini okumak, `00-ORTAK-REHBER.md`'deki ⚠️ maddeleri doğrulamak.
+4. Aşamalı harcamanın 1. adımı: tek bileklik, masada kalp hızı testi.
+5. Bölüm 13'teki örnek cevapları kendi cümleleriyle yeniden yazıp ikinci prova.
+6. Literatürdeki kaynakları **okumak** (okumadığı kaynağı rapora koymamalı):
+   özellikle seans içi hipotansiyon sıklığı ve seans sonrası ortostatik
+   hipotansiyon için birer kaynak.
+7. Hangi akıllı saat/SDK'nın ham PPG verdiğini araştırmak (bölüm 13, Soru 8).
+
+### H. Henüz sorulmamış jüri soruları (2. prova turu için)
+Bölüm 11'deki soru bankasından şunlar provada **sorulmadı:** S4 (beta bloker),
+S5 (fistül kolu), S6 (neden kural tabanlı), S7 (yanlış alarm oranı), S9
+(maliyet), S10 (kim kullanacak, kim ödeyecek), S11 (gerçek olay yakaladınız
+mı), S12 (bilek mi parmak mı), S13 (başka kullanım alanları), S14 (atriyal
+fibrilasyon), S15 (etik kurul onayı). Ek olarak sorulabilecekler: "Bu tıbbi
+cihaz mı, ruhsat gerekir mi?" (D8), "Takımda kim ne yaptı?", "Projenin bir
+sonraki adımı ne?", "Şoförün dikkatini dağıtmıyor mu?" (D11).
+
+### I. Bu dosyanın bölümleri (hızlı gezinme)
+| Bölüm | İçerik |
+|---|---|
+| 0 | Tek cümlede proje ve özgün yön |
+| 1 | Bilimsel arka plan, diyaliz hastasına özgü tuzaklar, problem büyüklüğü |
+| 2 | Literatür ve farkımız tablosu |
+| 3 | Araştırma soruları ve hipotezler |
+| 4 | Sistem mimarisi, bağlantı tablosu, güç bütçesi, uygulamaya entegrasyon, KVKK |
+| 5 | Arduino (bileklik) ve Python (araç içi merkez) kod iskeletleri, eşik belirleme |
+| 6 | Deney protokolleri (Aşama 0, A, B), güvenlik ve tesadüfi bulgu politikası |
+| 7 | İstatistik analiz planı |
+| 8 | Bütçe |
+| 9 | İş paketleri |
+| 10 | Projeye özel aksilik senaryoları ve B planları |
+| 11 | Jüri soru bankası |
+| 12 | Sunum önerileri |
+| 13 | Jüri provası (1. tur): sorular, cevaplar, puanlar, örnek cevaplar |
+| 14 | Kaynaklar |
+
+### J. Yarışma hakkında bilinenler (özet; ayrıntı `00-ORTAK-REHBER.md`'de)
+- 2026'da 9 ana alan: Akıllı Şehirler ve Ulaşım, Bilgi ve İletişim
+  Teknolojileri, Eğitim, Enerji ve Çevre, Gıda ve Tarım, Makine İmalatı ve
+  Otomotiv, Sağlık, Savunma-Uzay-Havacılık, Sosyal Yenilikçilik ve Girişimcilik.
+- Değerlendirme ölçütleri: Özgünlük/Yenilikçilik · Yöntem ve Süreç ·
+  Uygulanabilirlik/Kullanılabilirlik · Katma Değer/Yaygın Etki.
+- Başvurular benzerlik taramasından geçiyor. Etik ihlal eleme sebebi.
+- Aşamalar: ön değerlendirme → bölge (jüri önünde sözlü sunum) → final.
+- ⚠️ Doğrulanmamış: takım büyüklüğü (İTÜ 2026 duyurusu en fazla 5 diyor),
+  danışman kuralı, ödül miktarı, sunum süresi, rapor sayfa sınırı, yapay zekâ
+  kullanımı kuralı.
+
+---
+
 ## 0. Tek cümlede proje (ezberleyin)
 
 > "Hemodiyaliz seansından sonra servis aracıyla eve dönen hastaları, ucuz bir
