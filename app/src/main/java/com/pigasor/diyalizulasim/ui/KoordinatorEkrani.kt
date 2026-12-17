@@ -2,6 +2,16 @@ package com.pigasor.diyalizulasim.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.pigasor.diyalizulasim.data.KoordinatorFiltresi
+import com.pigasor.diyalizulasim.data.TalepFiltresi
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -62,6 +72,7 @@ import com.pigasor.diyalizulasim.security.Guvenlik
 import com.pigasor.diyalizulasim.viewmodel.KoordinatorViewModel
 import kotlin.math.abs
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun KoordinatorPaneliEkrani(onCikis: () -> Unit) {
     val koordinatorViewModel: KoordinatorViewModel = viewModel()
@@ -73,8 +84,11 @@ fun KoordinatorPaneliEkrani(onCikis: () -> Unit) {
     var bildirimAcik by remember { mutableStateOf(false) }
     var kapasiteAcik by remember { mutableStateOf(false) }
     var aracYonetimAcik by remember { mutableStateOf(false) }
+    var istatistikAcik by remember { mutableStateOf(false) }
     var gecmisTalepId by remember { mutableStateOf<String?>(null) }
+    var filtre by rememberSaveable { mutableStateOf(TalepFiltresi.TUMU) }
     val hata = durum.hata
+    val gorunenTalepler = durum.talepler.filter { KoordinatorFiltresi.uyarMi(it, filtre) }
 
     Column(
         modifier = Modifier
@@ -87,37 +101,55 @@ fun KoordinatorPaneliEkrani(onCikis: () -> Unit) {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "Koordinatör Paneli",
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.weight(1f)
-            ) // Ekran başlığı.
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Koordinatör",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.primary
+                ) // Ekran başlığı.
+                Text(
+                    text = "Merhaba, ${durum.kullanici?.name ?: "koordinatör"}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                ) // Koordinatörün adı.
+            }
             BildirimButonu(
                 okunmamisSayisi = durum.okunmamisSayisi,
                 onClick = { bildirimAcik = true }
             ) // Bildirim merkezi düğmesi.
+            ProfilButonu(onAdDegisti = koordinatorViewModel::adGuncelle)
             TextButton(onClick = onCikis) {
                 Text("Çıkış")
             } // Çıkış düğmesi.
         } // Üst satır.
 
-        Text(
-            text = "Merhaba, ${durum.kullanici?.name ?: "koordinatör"}",
-            style = MaterialTheme.typography.titleMedium
-        ) // Koordinatörün adı.
-
-        Row(
+        Spacer(Modifier.height(8.dp))
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            TextButton(onClick = { kapasiteAcik = true }) {
-                Text("Merkez kapasiteleri")
-            } // Kapasite diyaloğunu açar; merkez adı ve seans başına hasta sayısı girilir.
-            TextButton(onClick = { aracYonetimAcik = true }) {
+            OutlinedButton(onClick = { istatistikAcik = true }) {
+                Text("İstatistik")
+            } // Talep sayıları ve dağılımlarını gösteren diyaloğu açar.
+            OutlinedButton(onClick = { aracYonetimAcik = true }) {
                 Text("Araç/personel")
             } // Araç ve personel ekleme/düzenleme diyaloğunu açar.
-        }
+            OutlinedButton(onClick = { kapasiteAcik = true }) {
+                Text("Kapasite")
+            } // Kapasite diyaloğunu açar; merkez adı ve seans başına hasta sayısı girilir.
+        } // Yönetim araçları.
+
+        Spacer(Modifier.height(8.dp))
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(TalepFiltresi.entries) { f ->
+                val sayi = durum.talepler.count { KoordinatorFiltresi.uyarMi(it, f) }
+                FilterChip(
+                    selected = filtre == f,
+                    onClick = { filtre = f },
+                    label = { Text("${f.etiket} ($sayi)") }
+                )
+            }
+        } // Filtre çipleri: sayı etikette yazılı olduğu için renk tek başına anlam taşımaz.
 
         durum.islemHatasi?.let { islemHatasi ->
             Spacer(Modifier.height(4.dp))
@@ -156,7 +188,16 @@ fun KoordinatorPaneliEkrani(onCikis: () -> Unit) {
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(durum.talepler, key = { it.id }) { talep ->
+                    if (gorunenTalepler.isEmpty()) {
+                        item {
+                            Text(
+                                text = "Bu filtrede talep yok.",
+                                style = MaterialTheme.typography.bodyLarge,
+                                modifier = Modifier.padding(top = 16.dp)
+                            )
+                        }
+                    } // Filtre boşsa bilgi verilir.
+                    items(gorunenTalepler, key = { it.id }) { talep ->
                         KoordinatorTalepKarti(
                             talep = talep,
                             gecikmeRaporu = durum.gecikmeRaporlari[talep.id],
@@ -260,11 +301,16 @@ fun KoordinatorPaneliEkrani(onCikis: () -> Unit) {
         )
     } // Araç/personel yönetim diyaloğu.
 
+    if (istatistikAcik) {
+        IstatistikDiyalogu(talepler = durum.talepler, onKapat = { istatistikAcik = false })
+    } // İstatistik diyaloğu.
+
     gecmisTalepId?.let { talepId ->
         TalepGecmisiDiyalogu(talepId = talepId, onKapat = { gecmisTalepId = null })
     } // Durum geçmişi: denetim izini koordinatöre gösterir.
 } // KoordinatorPaneliEkrani: koordinatörün talepleri ve merkez kapasitelerini yönettiği ekran.
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun KoordinatorTalepKarti(
     talep: TransportRequest,
@@ -282,17 +328,55 @@ private fun KoordinatorTalepKarti(
         kalan != null && kalan in 0..(24L * 60L * 60L * 1000L)
     val gecikmeOnaylandi = talep.readiness == ReadinessStatus.DELAYED && talep.delayOverride
 
-    Card(modifier = Modifier.fillMaxWidth()) {
+    val islemGerekli = KoordinatorFiltresi.islemBekliyor(talep)
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        border = if (islemGerekli) BorderStroke(2.dp, MaterialTheme.colorScheme.error) else null
+    ) {
         Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = talep.patientName,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
+                ) // Hasta adı.
+                DurumRozeti(talep.status)
+            } // Başlık: hasta adı + durum rozeti.
+
+            if (islemGerekli) {
+                val nedenler = buildList {
+                    if (talep.status == TransportStatus.REQUESTED && talep.vehicleName.isBlank()) add("Araç/görevli atanmadı")
+                    if (KoordinatorFiltresi.gecikmeOnayiBekliyor(talep)) add("Gecikme onayı bekliyor")
+                    if (talep.returnPlanStatus == ReturnPlanStatus.PENDING) add("Dönüş planı onay bekliyor")
+                    if (talep.priorityCategory != OncelikKategorisi.NONE && !talep.priorityVerified) add("Öncelik doğrulanmadı")
+                }
+                Spacer(Modifier.height(8.dp))
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "İşlem gerekiyor: " + nedenler.joinToString(" • "),
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+            } // Koordinatörün yapması gerekenler kartın en üstünde, yazıyla listelenir.
             Text(
-                text = talep.patientName,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            ) // Hasta adı.
+                text = "${Guvenlik.tarihIsoDanTurkce(talep.sessionDate)} • ${talep.sessionTime}",
+                style = MaterialTheme.typography.titleSmall
+            ) // Seans tarihi ve saati.
             Text(
-                text = "${Guvenlik.tarihIsoDanTurkce(talep.sessionDate)} • ${talep.sessionTime} • ${talep.centerName}",
-                style = MaterialTheme.typography.bodySmall
-            ) // Seans tarihi, saati ve merkez.
+                text = talep.centerName,
+                style = MaterialTheme.typography.bodyMedium
+            ) // Merkez.
             Text(
                 text = talep.pickupAddress,
                 style = MaterialTheme.typography.bodySmall
@@ -344,11 +428,6 @@ private fun KoordinatorTalepKarti(
 
             Spacer(Modifier.height(8.dp))
 
-            Text(
-                text = "Durum: ${talep.status.durumEtiketi}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary
-            ) // Güncel taşıma durumu.
             Text(
                 text = "Hazırlık: ${talep.readiness.hazirlikEtiketi}",
                 style = MaterialTheme.typography.bodySmall
@@ -487,13 +566,15 @@ private fun KoordinatorTalepKarti(
 
             Spacer(Modifier.height(4.dp))
 
-            Column {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (talep.status == TransportStatus.REQUESTED ||
                     talep.status == TransportStatus.PLANNED
                 ) {
-                    TextButton(onClick = onAtama) {
-                        Text(if (talep.vehicleName.isBlank()) "Araç/Görevli Ata" else "Atamayı Düzenle")
-                    } // Atama düğmesi: diyaloğu açar.
+                    if (talep.vehicleName.isBlank()) {
+                        Button(onClick = onAtama) { Text("Araç/Görevli Ata") }
+                    } else {
+                        OutlinedButton(onClick = onAtama) { Text("Atamayı Düzenle") }
+                    } // Atanmamışsa ana eylem dolu düğme olarak öne çıkar.
                 } // Yalnızca yolculuk başlamadan atama değiştirilebilir.
                 if (talep.readiness == ReadinessStatus.DELAYED &&
                     !talep.delayOverride &&
@@ -501,17 +582,17 @@ private fun KoordinatorTalepKarti(
                     (talep.status == TransportStatus.REQUESTED ||
                         talep.status == TransportStatus.PLANNED)
                 ) {
-                    TextButton(onClick = onGecikmeOnayla) {
+                    Button(onClick = onGecikmeOnayla) {
                         Text("Gecikmeyi onayla")
                     } // Onay: aracın durumuna göre randevuyu erteler ve alımı açar.
                 } // Onay bekleyen gecikme varsa düğme gösterilir.
                 if (talep.returnPlanStatus == ReturnPlanStatus.PENDING) {
-                    TextButton(onClick = onReturnPlaniOnayla) {
+                    Button(onClick = onReturnPlaniOnayla) {
                         Text("Dönüş planını onayla")
                     } // Otomatik dönüş planını uygun araç/görevliyle onaylar.
                 } // Dönüş planı onay bekliyorsa gösterilir.
                 if (talep.priorityCategory != OncelikKategorisi.NONE && !talep.priorityVerified) {
-                    TextButton(onClick = onOncelikDogrula) {
+                    OutlinedButton(onClick = onOncelikDogrula) {
                         Text("Önceliği doğrula")
                     } // Öncelik doğrulama: resmi belge kontrolü sonrası işaretlenir.
                 } // Doğrulanmamış öncelik varsa gösterilir.
@@ -1440,3 +1521,25 @@ private fun AyarAnahtariSatiri(
         Switch(checked = secili, onCheckedChange = onDegisim)
     }
 }
+
+// Talep durumunu renkli bir rozet olarak gösterir; metin her zaman yazılıdır.
+@Composable
+private fun DurumRozeti(durum: TransportStatus) {
+    val renkler = MaterialTheme.colorScheme
+    val (zemin, yazi) = when (durum) {
+        TransportStatus.REQUESTED -> renkler.secondaryContainer to renkler.onSecondaryContainer
+        TransportStatus.PLANNED -> renkler.primaryContainer to renkler.onPrimaryContainer
+        TransportStatus.ON_THE_WAY, TransportStatus.PICKED_UP, TransportStatus.AT_CENTER ->
+            renkler.tertiaryContainer to renkler.onTertiaryContainer
+        TransportStatus.DROPPED_HOME -> renkler.surfaceVariant to renkler.onSurfaceVariant
+        TransportStatus.CANCELLED -> renkler.errorContainer to renkler.onErrorContainer
+    }
+    Surface(color = zemin, shape = RoundedCornerShape(50)) {
+        Text(
+            text = durum.durumEtiketi,
+            color = yazi,
+            style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+        )
+    }
+} // DurumRozeti: durum gruplarını renk + yazıyla ayırt eder.

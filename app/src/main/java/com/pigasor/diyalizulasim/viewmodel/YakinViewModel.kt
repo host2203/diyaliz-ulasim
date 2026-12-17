@@ -39,6 +39,9 @@ class YakinViewModel(
     val durum: StateFlow<YakinDurumu> = _durum
     private var talepIs: Job? = null
 
+    // Profil diyaloğunda kaydedilen yeni adı ekrandaki selamlamaya yansıtır.
+    fun adGuncelle(ad: String) = _durum.update { it.copy(kullanici = it.kullanici?.copy(name = ad)) }
+
     init {
         yukle()
     } // init: yakın rolünü ve varsa mevcut bağlantıyı yükler.

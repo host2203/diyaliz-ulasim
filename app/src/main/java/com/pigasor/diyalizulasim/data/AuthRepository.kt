@@ -35,6 +35,33 @@ class AuthRepository(
         }
     } // girisYap: Firebase Auth oturumunu açar ve kullanıcının rolünü Firestore'dan getirir.
 
+    // Oturumdaki kullanıcının adını ve telefonunu günceller; rol ve diğer alanlara dokunmaz.
+    suspend fun profilGuncelle(ad: String, telefon: String): Result<AppUser> {
+        return try {
+            val uid = auth.currentUser?.uid ?: return Result.failure(Exception("Oturum bulunamadı."))
+            firestore.collection("users").document(uid)
+                .update(mapOf("name" to ad, "phone" to telefon)).await()
+            kullaniciGetir(uid)?.let { Result.success(it) }
+                ?: Result.failure(Exception("Profil okunamadı."))
+        } catch (e: Exception) {
+            Result.failure(Exception("Profil kaydedilemedi. Lütfen tekrar deneyin."))
+        }
+    } // profilGuncelle: users/{uid} belgesinde yalnızca name ve phone alanlarını yazar.
+
+    // Firebase'in hazır şifre sıfırlama e-postasını gönderir.
+    suspend fun sifreSifirla(email: String): Result<Unit> {
+        return try {
+            auth.sendPasswordResetEmail(email.trim()).await()
+            Result.success(Unit)
+        } catch (e: FirebaseAuthException) {
+            // Kayıtsız e-posta hatası gizlenir: adresin kayıtlı olup olmadığı dışarı sızmaz.
+            if (e.errorCode == "ERROR_USER_NOT_FOUND") Result.success(Unit)
+            else Result.failure(Exception(hataMesaji(e)))
+        } catch (e: Exception) {
+            Result.failure(Exception(hataMesaji(e)))
+        }
+    } // sifreSifirla: kullanıcının e-postasına şifre yenileme bağlantısı yollar.
+
     // Google kimlik anahtarıyla giriş yapar; profili yoksa hasta profili oluşturur.
     suspend fun girisYapGoogle(idToken: String): Result<AppUser> {
         return try {
