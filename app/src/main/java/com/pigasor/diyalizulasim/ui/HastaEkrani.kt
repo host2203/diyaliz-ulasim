@@ -21,6 +21,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -62,6 +64,7 @@ fun HastaPaneliEkrani(
     var gecikmeTalep by remember { mutableStateOf<TransportRequest?>(null) }
     var gecmisTalepId by remember { mutableStateOf<String?>(null) }
     var davetAcik by remember { mutableStateOf(false) }
+    var duzenleTalep by remember { mutableStateOf<TransportRequest?>(null) }
 
     Column(
         modifier = Modifier
@@ -84,6 +87,7 @@ fun HastaPaneliEkrani(
                 okunmamisSayisi = durum.okunmamisSayisi,
                 onClick = { bildirimAcik = true }
             ) // Bildirim merkezi düğmesi.
+            ProfilButonu(onAdDegisti = hastaViewModel::adGuncelle)
             TextButton(onClick = onCikis) {
                 Text("Çıkış")
             } // Çıkış düğmesi: oturumu kapatıp giriş ekranına döner.
@@ -163,7 +167,8 @@ fun HastaPaneliEkrani(
                             },
                             onGecikme = { gecikmeTalep = talep },
                             onIptal = { iptalTalep = talep },
-                            onGecmis = { gecmisTalepId = talep.id }
+                            onGecmis = { gecmisTalepId = talep.id },
+                            onDuzenle = { duzenleTalep = talep }
                         )
                     }
                 } // LazyColumn: talepleri kaydırılabilir kart listesi olarak gösterir.
@@ -213,6 +218,18 @@ fun HastaPaneliEkrani(
         TalepGecmisiDiyalogu(talepId = talepId, onKapat = { gecmisTalepId = null })
     } // Durum geçmişi: yalnızca rolün okuyabildiği denetim izini gösterir.
 
+    duzenleTalep?.let { talep ->
+        TalepDuzenleDiyalogu(
+            talep = talep,
+            islemYukleniyor = durum.islemYukleniyor,
+            onVazgec = { duzenleTalep = null },
+            onKaydet = { yeni ->
+                hastaViewModel.talebiDuzenle(yeni)
+                duzenleTalep = null
+            }
+        )
+    } // Talep düzenleme diyaloğu.
+
     if (davetAcik) {
         HastaYakiniDavetDiyalogu(
             kod = durum.davetKodu,
@@ -233,7 +250,8 @@ private fun TalepKarti(
     onHazir: () -> Unit,
     onGecikme: () -> Unit,
     onIptal: () -> Unit,
-    onGecmis: () -> Unit
+    onGecmis: () -> Unit,
+    onDuzenle: () -> Unit
 ) {
     val iptalEdilebilir = talep.status == TransportStatus.REQUESTED ||
         talep.status == TransportStatus.PLANNED
@@ -289,6 +307,15 @@ private fun TalepKarti(
                         text = "Araç: ${talep.vehicleName} • Görevli: ${talep.personnel}",
                         style = MaterialTheme.typography.bodySmall
                     ) // Koordinatör araç/görevli atadıysa gösterir.
+                    if (talep.personnelPhone.isNotBlank() &&
+                        talep.status != TransportStatus.DROPPED_HOME &&
+                        talep.status != TransportStatus.CANCELLED
+                    ) {
+                        val context = LocalContext.current
+                        OutlinedButton(onClick = { telefonuAra(context, talep.personnelPhone) }) {
+                            Text("Görevliyi ara")
+                        } // Telefon uygulamasını görevlinin numarasıyla açar.
+                    } // Aktif yolculukta ve numara varsa gösterilir.
                 } // Atama varsa gösterilir.
                 if (talep.status == TransportStatus.CANCELLED) {
                     Text(
@@ -375,10 +402,13 @@ private fun TalepKarti(
             } // Geçmiş: talep yaşam döngüsündeki tüm olayları gösterir.
 
             if (iptalEdilebilir) {
+                TextButton(onClick = onDuzenle) {
+                    Text("Talebi düzenle")
+                } // Düzenleme: adres, ihtiyaçlar ve not; kural ile aynı koşulda (yola çıkılmadan).
                 TextButton(onClick = onIptal) {
                     Text("Talebi iptal et")
                 } // İptal düğmesi: onay diyaloğunu açar.
-            } // Yalnızca henüz yola çıkılmamış talepler iptal edilebilir.
+            } // Yalnızca henüz yola çıkılmamış talepler düzenlenebilir/iptal edilebilir.
         } // Kart içeriği.
     } // Talep kartı.
 } // TalepKarti: tek bir talebi özetleyen; hazırlık ve iptal eylemlerini sunan kart.

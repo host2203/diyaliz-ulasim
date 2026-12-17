@@ -12,6 +12,7 @@ import com.pigasor.diyalizulasim.model.OncelikKategorisi
 import com.pigasor.diyalizulasim.model.SlotDurumu
 import com.pigasor.diyalizulasim.model.SlotOnerisi
 import com.pigasor.diyalizulasim.model.TransportRequest
+import com.pigasor.diyalizulasim.security.Guvenlik
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,7 +32,8 @@ data class TalepFormuDurumu(
     val kapasiteDurumu: SlotDurumu? = null,
     val kapasiteHatasi: String? = null,
     val alternatifler: List<SlotOnerisi> = emptyList(),
-    val slotDolu: Boolean = false
+    val slotDolu: Boolean = false,
+    val tekrarOzeti: String? = null
 ) // TalepFormuDurumu: form, merkez arama ve seans doluluk durumlarını yönetir.
 
 // Talep formundan gelen bilgileri Firestore'a kaydeder.
@@ -167,10 +169,14 @@ class TalepFormuViewModel(
         refakatciYakinlik: String,
         tekerlekli: Boolean,
         oncelik: OncelikKategorisi,
-        not: String
+        not: String,
+        tekrarTarihleri: List<String> = emptyList()
     ) {
         _durum.update {
-            it.copy(yukleniyor = true, hata = null, basarili = false, slotDolu = false)
+            it.copy(
+                yukleniyor = true, hata = null, basarili = false,
+                slotDolu = false, tekrarOzeti = null
+            )
         }
         viewModelScope.launch {
             try {
@@ -182,6 +188,7 @@ class TalepFormuViewModel(
                 val talep = TransportRequest(
                     patientId = kullanici.uid,
                     patientName = kullanici.name,
+                    patientPhone = kullanici.phone,
                     sessionDate = tarih,
                     sessionTime = saat,
                     sessionDurationMinutes = seansSuresiDakika,
@@ -200,6 +207,10 @@ class TalepFormuViewModel(
                     priorityCategory = oncelik,
                     note = not
                 )
+                if (tekrarTarihleri.size > 1) {
+                    tekrarliKaydet(talep, merkezKapasitesi, tekrarTarihleri)
+                    return@launch
+                } // Tekrarlayan talep: her tarih ayrı, normal bir talep olarak yazılır.
                 val sonuc = transportRepository.talepOlustur(talep, merkezKapasitesi)
                 sonuc.fold(
                     onSuccess = {
@@ -228,6 +239,34 @@ class TalepFormuViewModel(
         }
     } // kaydet: doğrulanmış form verisini hastanın UID'siyle birlikte kaydeder.
 
+    // Aynı talebi birden çok tarih için sırayla oluşturur; dolu seanslar atlanır.
+    private suspend fun tekrarliKaydet(
+        talep: TransportRequest,
+        merkezKapasitesi: Int,
+        tarihler: List<String>
+    ) {
+        val atlananlar = mutableListOf<String>()
+        var olusan = 0
+        for (tarih in tarihler) {
+            transportRepository.talepOlustur(talep.copy(sessionDate = tarih), merkezKapasitesi)
+                .onSuccess { olusan++ }
+                .onFailure { atlananlar += Guvenlik.tarihIsoDanTurkce(tarih) }
+        }
+        _durum.update {
+            if (olusan == 0) {
+                it.copy(yukleniyor = false, hata = "Hiçbir talep oluşturulamadı. Seanslar dolu olabilir.")
+            } else {
+                it.copy(
+                    yukleniyor = false,
+                    basarili = true,
+                    tekrarOzeti = "$olusan talep oluşturuldu." +
+                        if (atlananlar.isEmpty()) "" else
+                            " Oluşturulamayan (dolu/hata): ${atlananlar.joinToString(", ")}"
+                )
+            }
+        }
+    } // tekrarliKaydet: kısmi başarıda oluşanları korur, atlanan tarihleri özetler.
+
     // Yeni denemeden önce eski hata mesajını temizler.
     fun hataTemizle() {
         _durum.update { it.copy(hata = null) }
@@ -235,6 +274,6 @@ class TalepFormuViewModel(
 
     // Yönlendirme yapıldıktan sonra başarı durumunu sıfırlar.
     fun basariTuketildi() {
-        _durum.update { it.copy(basarili = false) }
+        _durum.update { it.copy(basarili = false, tekrarOzeti = null) }
     } // basariTuketildi: aynı başarı durumunun tekrar yönlendirme tetiklemesini önler.
 }

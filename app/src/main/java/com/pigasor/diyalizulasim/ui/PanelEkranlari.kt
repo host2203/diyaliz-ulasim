@@ -70,6 +70,7 @@ fun YakinEkrani(onCikis: () -> Unit) {
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.weight(1f)
             )
+            ProfilButonu(onAdDegisti = yakinViewModel::adGuncelle)
             TextButton(onClick = onCikis) {
                 Text("Çıkış")
             }

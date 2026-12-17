@@ -9,6 +9,11 @@ import android.preference.PreferenceManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.FilterChip
+import android.widget.Toast
+import com.pigasor.diyalizulasim.data.Tekrar
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -69,8 +74,9 @@ import org.osmdroid.views.overlay.MapEventsOverlay
 private const val MANUEL_MERKEZ = "Listede yok / elle gir"
 
 // Refakatçinin hasta ile yakınlık derecesi seçenekleri.
-private val YAKINLIK_SECENEKLERI = listOf("Eş", "Çocuk", "Ebeveyn", "Kardeş", "Diğer")
+internal val YAKINLIK_SECENEKLERI = listOf("Eş", "Çocuk", "Ebeveyn", "Kardeş", "Diğer")
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TalepFormuEkrani(
     onGeri: () -> Unit,
@@ -96,6 +102,9 @@ fun TalepFormuEkrani(
     var oncelikAdi by rememberSaveable { mutableStateOf(OncelikKategorisi.NONE.name) }
     var not by rememberSaveable { mutableStateOf("") }
     var mesaj by rememberSaveable { mutableStateOf("") }
+    var tekrarla by rememberSaveable { mutableStateOf(false) }
+    var tekrarGunleri by rememberSaveable { mutableStateOf("") } // ISO gün rakamları, ör. "135".
+    var tekrarHafta by rememberSaveable { mutableStateOf(4) }
     val oncelik = OncelikKategorisi.valueOf(oncelikAdi)
 
     val formViewModel: TalepFormuViewModel = viewModel()
@@ -125,8 +134,15 @@ fun TalepFormuEkrani(
         tarihRakam.length == 8 && saatRakam.length == 4 &&
         !Guvenlik.tarihSaatGelecekteMi(tarihRakam, saatRakam)
 
+    val tekrarTarihleri = if (tekrarla && isoTarih != null) {
+        Tekrar.tarihler(isoTarih, tekrarGunleri.map { it.digitToInt() }.toSet(), tekrarHafta)
+    } else {
+        emptyList()
+    } // Tekrar açıksa oluşturulacak tüm seans tarihleri.
+
     LaunchedEffect(durum.basarili) {
         if (durum.basarili) {
+            durum.tekrarOzeti?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
             onKaydedildi()
             formViewModel.basariTuketildi()
         }
@@ -427,6 +443,51 @@ fun TalepFormuEkrani(
         ) // Gidiş-dönüş ihtiyacı.
 
         AyarSatiri(
+            etiket = "Her hafta tekrarla",
+            secili = tekrarla,
+            onDegisim = { tekrarla = it }
+        ) // Tekrarlayan talep: diyaliz genelde haftada birkaç gün aynı saatte yapılır.
+
+        if (tekrarla) {
+            Text("Tekrar günleri", style = MaterialTheme.typography.bodyMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val baslangicGunu = isoTarih?.let { Tekrar.isoGun(it) }
+                Tekrar.GUN_KISALTMALARI.forEachIndexed { i, kisaltma ->
+                    val gun = (i + 1).toString()
+                    FilterChip(
+                        // Seans tarihinin günü her zaman dahildir; çip bunu seçili göstererek açıkça belirtir.
+                        selected = gun in tekrarGunleri || i + 1 == baslangicGunu,
+                        onClick = {
+                            tekrarGunleri = if (gun in tekrarGunleri) tekrarGunleri.replace(gun, "")
+                            else tekrarGunleri + gun
+                        },
+                        label = { Text(kisaltma) }
+                    )
+                }
+            } // Haftanın günleri; seçilen tarih her zaman dahil edilir.
+            Text("Kaç hafta?", style = MaterialTheme.typography.bodyMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                (1..Tekrar.MAKS_HAFTA).forEach { h ->
+                    FilterChip(
+                        selected = tekrarHafta == h,
+                        onClick = { tekrarHafta = h },
+                        label = { Text("$h hafta") }
+                    )
+                }
+            } // Hafta sayısı.
+            Text(
+                text = if (tekrarTarihleri.isEmpty()) {
+                    "Önce geçerli bir seans tarihi girin."
+                } else {
+                    "${tekrarTarihleri.size} talep oluşturulacak: " +
+                        tekrarTarihleri.joinToString(", ") { Guvenlik.tarihIsoDanTurkce(it) }
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            ) // Önizleme: kullanıcı kaydetmeden hangi tarihlerin oluşacağını görür.
+        } // Tekrar ayarları.
+
+        AyarSatiri(
             etiket = "Refakatçi gerekli",
             secili = refakat,
             onDegisim = { refakat = it }
@@ -566,7 +627,8 @@ fun TalepFormuEkrani(
                             refakatciYakinlik = refakatciYakinlik.orEmpty(),
                             tekerlekli = tekerlekli,
                             oncelik = oncelik,
-                            not = temizNot
+                            not = temizNot,
+                            tekrarTarihleri = tekrarTarihleri
                         )
                     }
                 },
@@ -663,7 +725,7 @@ private fun AyarSatiri(
 
 // OSM haritasından adres ve koordinat seçimini sağlar; tek seferlik konum alır.
 @Composable
-private fun HaritaSecDiyalogu(
+internal fun HaritaSecDiyalogu(
     baslangicEnlem: Double,
     baslangicBoylam: Double,
     il: String,

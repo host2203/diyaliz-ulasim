@@ -1,6 +1,7 @@
 package com.pigasor.diyalizulasim.viewmodel
 
 import android.app.Application
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.pigasor.diyalizulasim.bildirim.YerelBildirim
@@ -18,6 +19,7 @@ import com.pigasor.diyalizulasim.model.sonrakiDurum
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -48,6 +50,9 @@ class GorevliViewModel @JvmOverloads constructor(
     private var dinleyiciIs: Job? = null
     private var bildirimIs: Job? = null
 
+    // Profil diyaloğunda kaydedilen yeni adı ekrandaki selamlamaya yansıtır.
+    fun adGuncelle(ad: String) = _durum.update { it.copy(kullanici = it.kullanici?.copy(name = ad)) }
+
     init {
         yukle()
     } // init: görevli paneli açıldığında kullanıcıyı ve atanmış işleri yükler.
@@ -75,7 +80,7 @@ class GorevliViewModel @JvmOverloads constructor(
                 dinleyiciIs?.cancel()
                 dinleyiciIs = viewModelScope.launch {
                     transportRepository.gorevliTalepleriDinle(kullanici.personnelId)
-                        .collect { talepler ->
+                        .catch { Log.w("GorevliViewModel", "Canlı dinleyici kapandı", it) }.collect { talepler ->
                             _durum.update { it.copy(talepler = talepler) }
                         }
                 }
@@ -94,7 +99,7 @@ class GorevliViewModel @JvmOverloads constructor(
                 hedef = BildirimHedefi.DRIVER,
                 userId = "",
                 personnelId = kullanici.personnelId
-            ).collect { liste ->
+            ).catch { Log.w("GorevliViewModel", "Canlı dinleyici kapandı", it) }.collect { liste ->
                 val oncekiIdler = _durum.value.bildirimler.map { it.id }.toSet()
                 val yeniler = liste.filter { it.id !in oncekiIdler && !it.okundu }
                 _durum.update { it.copy(bildirimler = liste) }

@@ -15,6 +15,7 @@ import kotlinx.coroutines.launch
 data class AuthDurumu(
     val yukleniyor: Boolean = false,
     val hata: String? = null,
+    val bilgi: String? = null,
     val girisYapan: AppUser? = null
 ) // AuthDurumu: arayüzün hangi durumu göstereceğini belirleyen değişmez veri sınıfı.
 
@@ -82,9 +83,29 @@ class AuthViewModel(
         }
     } // kayitOl: başarılı kayıtta kullanıcıyı yayınlayarak role göre yönlendirmeyi tetikler.
 
+    // Şifre sıfırlama e-postası isteğini arka planda çalıştırır.
+    fun sifreSifirla(email: String) {
+        _durum.update { it.copy(yukleniyor = true, hata = null, bilgi = null) }
+        viewModelScope.launch {
+            val sonuc = repository.sifreSifirla(email)
+            _durum.update {
+                sonuc.fold(
+                    onSuccess = { _ ->
+                        it.copy(
+                            yukleniyor = false,
+                            bilgi = "Bu adres kayıtlıysa şifre yenileme bağlantısı gönderildi. " +
+                                "E-postanızı (gereksiz klasörü dahil) kontrol edin."
+                        )
+                    },
+                    onFailure = { hata -> it.copy(yukleniyor = false, hata = hata.message) }
+                )
+            }
+        }
+    } // sifreSifirla: sonucu bilgi/hata mesajı olarak giriş ekranına taşır.
+
     // Kullanıcı yeni bir işlem yapmadan önce eski hata mesajını temizler.
     fun hataTemizle() {
-        _durum.update { it.copy(hata = null) }
+        _durum.update { it.copy(hata = null, bilgi = null) }
     } // hataTemizle: ekranda eski hata mesajının kalmasını engeller.
 
     // Yönlendirme yapıldıktan sonra başarı durumunu sıfırlar.

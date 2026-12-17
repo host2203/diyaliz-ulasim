@@ -1,6 +1,7 @@
 package com.pigasor.diyalizulasim.viewmodel
 
 import android.app.Application
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.pigasor.diyalizulasim.bildirim.YerelBildirim
@@ -15,6 +16,7 @@ import com.pigasor.diyalizulasim.model.TransportRequest
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -48,6 +50,9 @@ class HastaViewModel @JvmOverloads constructor(
     private var dinleyiciIs: Job? = null
     private var bildirimIs: Job? = null
 
+    // Profil diyaloğunda kaydedilen yeni adı ekrandaki selamlamaya yansıtır.
+    fun adGuncelle(ad: String) = _durum.update { it.copy(kullanici = it.kullanici?.copy(name = ad)) }
+
     init {
         yukle()
     } // init: ekran ilk açıldığında kullanıcı ve talep yüklemesini başlatır.
@@ -63,7 +68,7 @@ class HastaViewModel @JvmOverloads constructor(
                 _durum.update { it.copy(kullanici = kullanici, yukleniyor = false, hata = null) }
                 dinleyiciIs?.cancel()
                 dinleyiciIs = viewModelScope.launch {
-                    transportRepository.hastaTalepleriDinle(kullanici.uid).collect { talepler ->
+                    transportRepository.hastaTalepleriDinle(kullanici.uid).catch { Log.w("HastaViewModel", "Canlı dinleyici kapandı", it) }.collect { talepler ->
                         _durum.update { it.copy(talepler = talepler) }
                     }
                 }
@@ -82,7 +87,7 @@ class HastaViewModel @JvmOverloads constructor(
                 hedef = BildirimHedefi.PATIENT,
                 userId = kullanici.uid,
                 personnelId = ""
-            ).collect { liste ->
+            ).catch { Log.w("HastaViewModel", "Canlı dinleyici kapandı", it) }.collect { liste ->
                 val oncekiIdler = _durum.value.bildirimler.map { it.id }.toSet()
                 val yeniler = liste.filter { it.id !in oncekiIdler && !it.okundu }
                 _durum.update { it.copy(bildirimler = liste) }
@@ -126,6 +131,20 @@ class HastaViewModel @JvmOverloads constructor(
             )
         }
     } // hazirlikGuncelle: hasta bildirimini geçmiş ve bildirimlerle birlikte kaydeder.
+
+    // Talep düzenleme ve değerlendirme gibi tek adımlı işlemleri ortak yükleniyor/hata akışıyla çalıştırır.
+    private fun islemCalistir(islem: suspend () -> Result<Unit>) {
+        if (_durum.value.islemYukleniyor) return
+        _durum.update { it.copy(islemYukleniyor = true, islemHatasi = null) }
+        viewModelScope.launch {
+            val sonuc = islem()
+            _durum.update {
+                it.copy(islemYukleniyor = false, islemHatasi = sonuc.exceptionOrNull()?.message)
+            }
+        }
+    } // islemCalistir: sonuç zaten canlı dinleyiciyle listeye yansır.
+
+    fun talebiDuzenle(talep: TransportRequest) = islemCalistir { transportRepository.talepDuzenle(talep) }
 
     // Hastanın kendi talebini gerekçesiyle iptal etmesini sağlar.
     fun talebiIptalEt(talep: TransportRequest, sebep: String) {

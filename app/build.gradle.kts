@@ -23,7 +23,14 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Yerel test: ./gradlew installDebug -PfirebaseEmulator=127.0.0.1 (adb reverse ile).
+            // Parametre verilmezse boş kalır ve uygulama canlı Firebase'i kullanır.
+            val emulator = (project.findProperty("firebaseEmulator") as String?).orEmpty()
+            buildConfigField("String", "FIREBASE_EMULATOR", "\"$emulator\"")
+        }
         release {
+            buildConfigField("String", "FIREBASE_EMULATOR", "\"\"")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -43,6 +50,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     packaging {

@@ -3,6 +3,13 @@ package com.pigasor.diyalizulasim.ui
 import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
+import com.pigasor.diyalizulasim.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -174,6 +181,17 @@ fun GirisEkrani(onGirisBasarili: (AppUser) -> Unit) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        Image(
+            painter = painterResource(R.drawable.ic_logo_on),
+            contentDescription = null, // Dekoratif: hemen altında uygulama adı yazıyor.
+            modifier = Modifier
+                .size(96.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .background(MaterialTheme.colorScheme.primary)
+        ) // Uygulama logosu.
+
+        Spacer(Modifier.height(12.dp))
+
         Text(
             text = "Diyaliz Ulaşım",
             style = MaterialTheme.typography.headlineLarge,
@@ -260,6 +278,24 @@ fun GirisEkrani(onGirisBasarili: (AppUser) -> Unit) {
 
         Spacer(Modifier.height(20.dp))
 
+        val gorunenMesaj = durum.hata ?: mesaj
+        if (gorunenMesaj.isNotEmpty()) {
+            Text(
+                text = gorunenMesaj,
+                color = MaterialTheme.colorScheme.error,
+                textAlign = TextAlign.Center
+            ) // Mesaj alanı: doğrulama veya Firebase hatasını kullanıcıya gösterir.
+        } // Boş olmayan hata/uyarı mesajı varsa ekranda gösterilir.
+
+        durum.bilgi?.let { bilgi ->
+            Text(
+                text = bilgi,
+                color = MaterialTheme.colorScheme.primary,
+                textAlign = TextAlign.Center
+            ) // Bilgi mesajı: şifre yenileme e-postası gibi başarılı işlemleri bildirir.
+        } // Bilgi varsa gösterilir.
+        Spacer(Modifier.height(12.dp)) // Mesajlar düğmelerin üstünde: kaydırmadan görünür.
+
         if (durum.yukleniyor) {
             CircularProgressIndicator()
         } else {
@@ -300,6 +336,24 @@ fun GirisEkrani(onGirisBasarili: (AppUser) -> Unit) {
         ) {
             Text(if (kayitModu) "Zaten hesabım var, giriş yap" else "Hesabım yok, kayıt ol")
         } // Mod değiştirme düğmesi: giriş ile kayıt formu arasında geçiş yapar.
+
+        if (!kayitModu) {
+            TextButton(
+                onClick = {
+                    val temizEmail = Guvenlik.metniTemizle(email)
+                    mesaj = ""
+                    authViewModel.hataTemizle()
+                    if (Guvenlik.emailGecerliMi(temizEmail)) {
+                        authViewModel.sifreSifirla(temizEmail)
+                    } else {
+                        mesaj = "Şifre yenilemek için önce e-posta adresinizi yazın."
+                    }
+                },
+                enabled = !durum.yukleniyor
+            ) {
+                Text("Şifremi unuttum")
+            } // Şifremi unuttum: e-posta alanındaki adrese Firebase yenileme bağlantısı yollar.
+        } // Yalnızca giriş modunda gösterilir.
 
         if (!kayitModu) {
             Spacer(Modifier.height(16.dp))
@@ -398,17 +452,6 @@ fun GirisEkrani(onGirisBasarili: (AppUser) -> Unit) {
                 textAlign = TextAlign.Center
             )
         } // Sosyal/telefon girişi yalnızca giriş modunda gösterilir.
-
-        val gorunenMesaj = durum.hata ?: mesaj
-        if (gorunenMesaj.isNotEmpty()) {
-            Spacer(Modifier.height(12.dp))
-
-            Text(
-                text = gorunenMesaj,
-                color = MaterialTheme.colorScheme.error,
-                textAlign = TextAlign.Center
-            ) // Mesaj alanı: doğrulama veya Firebase hatasını kullanıcıya gösterir.
-        } // Boş olmayan hata/uyarı mesajı varsa ekranda gösterilir.
 
         Spacer(Modifier.height(16.dp))
 
