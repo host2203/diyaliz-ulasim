@@ -322,6 +322,8 @@ data class TransportRequest(
     val cancelledBy: String = "",
     val cancelReason: String = "",
     val cancelledAt: Long = 0L,
+    // Hastanın profil telefonu; yalnızca talebi gören görevli/koordinatör okur.
+    val patientPhone: String = "",
     val priorityCategory: OncelikKategorisi = OncelikKategorisi.NONE,
     val priorityVerified: Boolean = false,
     val priorityVerifiedBy: String = "",

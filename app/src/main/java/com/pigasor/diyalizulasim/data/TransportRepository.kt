@@ -137,6 +137,7 @@ class TransportRepository(
             "slotId" to slotId,
             "patientId" to uid,
             "patientName" to talep.patientName,
+            "patientPhone" to talep.patientPhone,
             "sessionDate" to talep.sessionDate,
             "sessionTime" to talep.sessionTime,
             "sessionDurationMinutes" to talep.sessionDurationMinutes,
@@ -1130,6 +1131,31 @@ class TransportRepository(
     } // oncelikDogrula: doğrulama bayrağını, geçmişi ve hasta bildirimini birlikte yazar.
 
     // Hastanın talebini iptal eder; seans doluluğunu azaltır ve taraflara haber verir.
+    // Hastanın yola çıkılmamış talebinde kurala uygun alanları günceller.
+    // Tarih/saat/merkez kapasite sayacı nedeniyle değiştirilemez (firestore.rules ile aynı liste).
+    suspend fun talepDuzenle(talep: TransportRequest): Result<Unit> {
+        return try {
+            firestore.collection("transportRequests").document(talep.id).update(
+                mapOf<String, Any>(
+                    "pickupAddress" to talep.pickupAddress,
+                    "pickupLat" to talep.pickupLat,
+                    "pickupLng" to talep.pickupLng,
+                    "roundTrip" to talep.roundTrip,
+                    "companionRequired" to talep.companionRequired,
+                    "companionName" to talep.companionName,
+                    "companionPhone" to talep.companionPhone,
+                    "companionRelation" to talep.companionRelation,
+                    "wheelchairRequired" to talep.wheelchairRequired,
+                    "note" to talep.note,
+                    "updatedAt" to System.currentTimeMillis()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(Exception("Talep güncellenemedi. Yolculuk başlamış olabilir."))
+        }
+    } // talepDuzenle: yalnızca hastanın değiştirmesine izin verilen alanları yazar.
+
     suspend fun talepIptalEt(
         talep: TransportRequest,
         sebep: String,
@@ -1964,6 +1990,7 @@ class TransportRepository(
             cancelledBy = getString("cancelledBy") ?: "",
             cancelReason = getString("cancelReason") ?: "",
             cancelledAt = sayiAl("cancelledAt"),
+            patientPhone = getString("patientPhone") ?: "",
             priorityCategory = runCatching {
                 OncelikKategorisi.valueOf(getString("priorityCategory") ?: "")
             }.getOrDefault(OncelikKategorisi.NONE),

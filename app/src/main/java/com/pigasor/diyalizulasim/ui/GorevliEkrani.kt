@@ -2,6 +2,13 @@ package com.pigasor.diyalizulasim.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.CardDefaults
+import com.pigasor.diyalizulasim.data.gorevliGunlukRota
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,7 +26,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -81,6 +90,7 @@ fun GorevliPaneliEkrani(onCikis: () -> Unit) {
                 okunmamisSayisi = durum.okunmamisSayisi,
                 onClick = { bildirimAcik = true }
             ) // Bildirim merkezi düğmesi.
+            ProfilButonu(onAdDegisti = gorevliViewModel::adGuncelle)
             TextButton(onClick = onCikis) {
                 Text("Çıkış")
             } // Çıkış düğmesi.
@@ -128,6 +138,9 @@ fun GorevliPaneliEkrani(onCikis: () -> Unit) {
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    item(key = "rota") {
+                        GunlukRotaKarti(durum.talepler)
+                    } // Bugünkü rota özeti listenin en üstünde.
                     items(durum.talepler, key = { it.id }) { talep ->
                         GorevliTalepKarti(
                             talep = talep,
@@ -211,6 +224,7 @@ fun GorevliPaneliEkrani(onCikis: () -> Unit) {
     } // Durum geçmişi: görevlinin atanmış işindeki olayları gösterir.
 } // GorevliPaneliEkrani: görevlinin atanmış işlerini ve durum adımlarını yönettiği ekran.
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GorevliTalepKarti(
     talep: TransportRequest,
@@ -395,6 +409,38 @@ private fun GorevliTalepKarti(
                 ) // Dönüş ayağının başladığını gösterir.
             } // Dönüş başladıysa gösterilir.
 
+            val context = LocalContext.current
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (talep.status != TransportStatus.DROPPED_HOME &&
+                    talep.status != TransportStatus.CANCELLED
+                ) {
+                    // Hasta alındıysa hedef merkez, diğer adımlarda hastanın evi.
+                    val merkezeMi = talep.status == TransportStatus.PICKED_UP
+                    OutlinedButton(onClick = {
+                        if (merkezeMi) {
+                            yolTarifiAc(context, talep.centerLat, talep.centerLng, talep.centerName)
+                        } else {
+                            yolTarifiAc(context, talep.pickupLat, talep.pickupLng, talep.pickupAddress)
+                        }
+                    }) {
+                        Text(if (merkezeMi) "Merkeze yol tarifi" else "Eve yol tarifi")
+                    } // Harita uygulamasında güncel hedefi açar.
+                } // Biten/iptal işte yol tarifi gösterilmez.
+                if (talep.patientPhone.isNotBlank() &&
+                    talep.status != TransportStatus.DROPPED_HOME &&
+                    talep.status != TransportStatus.CANCELLED
+                ) {
+                    OutlinedButton(onClick = { telefonuAra(context, talep.patientPhone) }) {
+                        Text("Hastayı ara")
+                    } // Telefon uygulamasını hastanın profil numarasıyla açar.
+                } // Hasta profilinde telefon varsa gösterilir.
+                if (talep.companionRequired && talep.companionPhone.isNotBlank()) {
+                    OutlinedButton(onClick = { telefonuAra(context, talep.companionPhone) }) {
+                        Text("Refakatçiyi ara")
+                    } // Telefon uygulamasını refakatçi numarasıyla açar.
+                } // Refakatçi numarası varsa gösterilir.
+            } // Hızlı iletişim ve yönlendirme düğmeleri.
+
             TextButton(onClick = onGecmis) {
                 Text("Durum geçmişi")
             } // İşin tüm durum adımlarını ve zamanlarını gösterir.
@@ -543,3 +589,44 @@ private fun GorevliGecikmeDiyalogu(
         }
     ) // Görevli gecikme bildirim diyaloğu.
 } // GorevliGecikmeDiyalogu: süre ve gizli gerekçeyi toplar; hastaya yalnızca ETA gider.
+
+// Görevlinin bugünkü işlerini alınma saatine göre sıralayan özet kart.
+@Composable
+private fun GunlukRotaKarti(talepler: List<TransportRequest>) {
+    val context = LocalContext.current
+    val bugunIso = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
+    val rota = gorevliGunlukRota(talepler, bugunIso)
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = "Bugünkü rota (${rota.size} iş)",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+            if (rota.isEmpty()) {
+                Text(
+                    text = "Bugün için atanmış iş yok.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            } else {
+                rota.forEachIndexed { i, t ->
+                    Text(
+                        text = "${i + 1}. ${t.plannedPickupTime.ifBlank { t.sessionTime }} • " +
+                            "${t.patientName} • ${t.pickupAddress} → ${t.centerName}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                } // Sıra numarası + saat + hasta + adres → merkez.
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = {
+                    // Sırayla: her hastanın evi, ardından merkezi.
+                    rotaAc(context, rota.flatMap { listOf(it.pickupLat to it.pickupLng, it.centerLat to it.centerLng) })
+                }) { Text("Rotayı haritada aç") }
+            }
+        }
+    }
+} // GunlukRotaKarti: günün iş sırasını tek bakışta gösterir.

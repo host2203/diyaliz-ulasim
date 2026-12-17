@@ -16,3 +16,10 @@ fun gorevliAktifTalepleri(talepler: List<TransportRequest>): List<TransportReque
         }
         .sortedWith(compareBy({ it.sessionDate }, { it.sessionTime }))
 } // gorevliAktifTalepleri: tamamlanan/iptal işleri listeden çıkarır; dönüşü olanı korur.
+
+// Görevlinin bugünkü aktif işleri, alınma saatine göre sıralı (planlanan alınma yoksa seans saati).
+fun gorevliGunlukRota(talepler: List<TransportRequest>, bugunIso: String): List<TransportRequest> {
+    return gorevliAktifTalepleri(talepler)
+        .filter { it.sessionDate == bugunIso }
+        .sortedBy { it.plannedPickupTime.ifBlank { it.sessionTime } }
+} // gorevliGunlukRota: "Bugünkü rota" kartının sırasını belirler.
