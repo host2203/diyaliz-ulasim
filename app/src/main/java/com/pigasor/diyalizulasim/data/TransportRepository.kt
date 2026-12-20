@@ -1,5 +1,6 @@
 package com.pigasor.diyalizulasim.data
 
+import android.util.Log
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
@@ -121,6 +122,7 @@ class TransportRepository(
         } catch (e: SlotDoluException) {
             Result.failure(e)
         } catch (e: Exception) {
+            Log.w("TransportRepository", "Talep oluşturulamadı", e)
             Result.failure(Exception("Talep oluşturulamadı. Lütfen tekrar deneyin."))
         }
     } // talepOlustur: hastanın talebini, dolu seansı ve eşzamanlı yarışı engelleyerek kaydeder.

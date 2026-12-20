@@ -1,5 +1,7 @@
 package com.pigasor.diyalizulasim.ui
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -714,12 +716,13 @@ private fun AyarSatiri(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .toggleable(value = secili, role = Role.Switch, onValueChange = onDegisim)
             .padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(text = etiket, style = MaterialTheme.typography.bodyLarge)
-        Switch(checked = secili, onCheckedChange = onDegisim)
+        Switch(checked = secili, onCheckedChange = null) // Satırın tamamı dokunmayı alır.
     } // Ayar satırı: metin ile anahtarı yan yana gösterir.
 } // AyarSatiri: refakat/tekerlekli sandalye gibi ikili seçenekleri gösterir.
 

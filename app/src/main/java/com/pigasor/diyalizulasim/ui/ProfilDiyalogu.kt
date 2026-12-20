@@ -1,6 +1,8 @@
 package com.pigasor.diyalizulasim.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -63,7 +65,10 @@ private fun ProfilDiyalogu(onKapat: () -> Unit, onAdDegisti: (String) -> Unit) {
         onDismissRequest = onKapat,
         title = { Text("Profil ve ayarlar") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 if (ust.isNotBlank()) {
                     Text(ust, style = MaterialTheme.typography.bodySmall)
                 }

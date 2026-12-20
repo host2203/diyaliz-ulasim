@@ -511,7 +511,7 @@ private fun IptalDiyalogu(
         onDismissRequest = onVazgec,
         title = { Text("Talebi iptal et") },
         text = {
-            Column {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 Text(
                     text = "${Guvenlik.tarihIsoDanTurkce(talep.sessionDate)} ${talep.sessionTime} • ${talep.centerName}",
                     style = MaterialTheme.typography.bodySmall
@@ -559,7 +559,7 @@ private fun HastaYakiniDavetDiyalogu(
         onDismissRequest = onKapat,
         title = { Text("Hasta yakını daveti") },
         text = {
-            Column {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 Text(
                     text = "Hasta yakınınız bu kodla hesabına bağlanabilir. " +
                         "Kod 7 gün geçerlidir ve yalnızca bir kez kullanılabilir.",

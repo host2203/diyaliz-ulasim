@@ -102,7 +102,8 @@ fun GirisEkrani(onGirisBasarili: (AppUser) -> Unit) {
                 authViewModel.girisYapGoogle(idToken)
             }
         } catch (e: ApiException) {
-            mesaj = "Google girişi başarısız (kod ${e.statusCode})."
+            // 12501: kullanıcı hesap seçiciyi kapattı; bu bir hata değil.
+            mesaj = if (e.statusCode == 12501) "" else "Google girişi başarısız (kod ${e.statusCode})."
         }
     } // googleLauncher: Google hesap seçimi sonucunu Firebase ID token'ına çevirir.
 
@@ -278,22 +279,26 @@ fun GirisEkrani(onGirisBasarili: (AppUser) -> Unit) {
 
         Spacer(Modifier.height(20.dp))
 
-        val gorunenMesaj = durum.hata ?: mesaj
-        if (gorunenMesaj.isNotEmpty()) {
-            Text(
-                text = gorunenMesaj,
-                color = MaterialTheme.colorScheme.error,
-                textAlign = TextAlign.Center
-            ) // Mesaj alanı: doğrulama veya Firebase hatasını kullanıcıya gösterir.
-        } // Boş olmayan hata/uyarı mesajı varsa ekranda gösterilir.
+        val mesajlar: @Composable () -> Unit = {
+            val gorunenMesaj = durum.hata ?: mesaj
+            if (gorunenMesaj.isNotEmpty()) {
+                Text(
+                    text = gorunenMesaj,
+                    color = MaterialTheme.colorScheme.error,
+                    textAlign = TextAlign.Center
+                ) // Mesaj alanı: doğrulama veya Firebase hatasını kullanıcıya gösterir.
+            } // Boş olmayan hata/uyarı mesajı varsa ekranda gösterilir.
 
-        durum.bilgi?.let { bilgi ->
-            Text(
-                text = bilgi,
-                color = MaterialTheme.colorScheme.primary,
-                textAlign = TextAlign.Center
-            ) // Bilgi mesajı: şifre yenileme e-postası gibi başarılı işlemleri bildirir.
-        } // Bilgi varsa gösterilir.
+            durum.bilgi?.let { bilgi ->
+                Text(
+                    text = bilgi,
+                    color = MaterialTheme.colorScheme.primary,
+                    textAlign = TextAlign.Center
+                ) // Bilgi mesajı: şifre yenileme e-postası gibi başarılı işlemleri bildirir.
+            } // Bilgi varsa gösterilir.
+        } // mesajlar: telefon girişi açıkken SMS düğmesinin altında, değilse giriş düğmesinin üstünde gösterilir.
+        val telefonAcik = telefonModu && !kayitModu
+        if (!telefonAcik) mesajlar()
         Spacer(Modifier.height(12.dp)) // Mesajlar düğmelerin üstünde: kaydırmadan görünür.
 
         if (durum.yukleniyor) {
@@ -442,6 +447,8 @@ fun GirisEkrani(onGirisBasarili: (AppUser) -> Unit) {
                         Text("Doğrula ve giriş yap")
                     }
                 }
+                Spacer(Modifier.height(8.dp))
+                mesajlar()
             }
 
             Text(

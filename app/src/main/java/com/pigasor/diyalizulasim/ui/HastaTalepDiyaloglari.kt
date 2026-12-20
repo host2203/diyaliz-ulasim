@@ -1,5 +1,7 @@
 package com.pigasor.diyalizulasim.ui
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -175,12 +177,14 @@ fun TalepDuzenleDiyalogu(
 @Composable
 private fun DuzenleAnahtari(etiket: String, secili: Boolean, onDegisim: (Boolean) -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(value = secili, role = Role.Switch, onValueChange = onDegisim),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(etiket, style = MaterialTheme.typography.bodyLarge)
-        Switch(checked = secili, onCheckedChange = onDegisim)
+        Switch(checked = secili, onCheckedChange = null) // Satırın tamamı dokunmayı alır.
     }
 }
 

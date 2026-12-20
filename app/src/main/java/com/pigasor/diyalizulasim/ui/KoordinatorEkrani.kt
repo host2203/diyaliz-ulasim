@@ -1,5 +1,7 @@
 package com.pigasor.diyalizulasim.ui
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.lazy.LazyRow
@@ -1014,7 +1016,7 @@ private fun OncelikDogrulaDiyalogu(
         onDismissRequest = onVazgec,
         title = { Text("Önceliği doğrula") },
         text = {
-            Column {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 Text(
                     text = "${talep.patientName} • ${talep.priorityCategory.oncelikEtiketi}",
                     style = MaterialTheme.typography.bodySmall
@@ -1123,7 +1125,7 @@ private fun KapasiteDiyalogu(
         onDismissRequest = onKapat,
         title = { Text("Merkez kapasitesi") },
         text = {
-            Column {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 Text(
                     text = "Seans başına hasta kapasitesi. 0 = doluluk kontrolü kapalı.",
                     style = MaterialTheme.typography.bodySmall,
@@ -1513,12 +1515,13 @@ private fun AyarAnahtariSatiri(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .toggleable(value = secili, role = Role.Switch, onValueChange = onDegisim)
             .padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(text = etiket, style = MaterialTheme.typography.bodyMedium)
-        Switch(checked = secili, onCheckedChange = onDegisim)
+        Switch(checked = secili, onCheckedChange = null) // Satırın tamamı dokunmayı alır.
     }
 }
 
