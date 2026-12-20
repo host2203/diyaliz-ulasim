@@ -40,6 +40,7 @@ data class KoordinatorDurumu(
     val gecikmeRaporlari: Map<String, DelayReport> = emptyMap(),
     val gorevliGecikmeRaporlari: Map<String, DriverDelayReport> = emptyMap(),
     val bildirimler: List<Bildirim> = emptyList(),
+    val kullanicilar: List<AppUser> = emptyList(),
     val yukleniyor: Boolean = true,
     val hata: String? = null,
     val islemYukleniyor: Boolean = false,
@@ -331,6 +332,36 @@ class KoordinatorViewModel @JvmOverloads constructor(
             )
         }
     } // personelKaydet: yeni görevliyi veya düzenlenen kaydı Firestore'a yazar.
+
+    // Rol yönetimi ekranı için kullanıcı ve personel listelerini yükler.
+    fun kullanicilariYukle() {
+        _durum.update { it.copy(islemHatasi = null) }
+        viewModelScope.launch {
+            yonetimListeleriniYenile()
+            authRepository.tumKullanicilar().fold(
+                onSuccess = { liste -> _durum.update { it.copy(kullanicilar = liste) } },
+                onFailure = { hata -> _durum.update { it.copy(islemHatasi = hata.message) } }
+            )
+        }
+    } // kullanicilariYukle: diyalog her açıldığında güncel listeyi getirir.
+
+    // Seçilen kullanıcının rolünü (ve görevliyse personel bağlantısını) kaydeder.
+    fun rolDegistir(kullanici: AppUser, rol: UserRole, personelId: String) {
+        if (_durum.value.islemYukleniyor) return
+        _durum.update { it.copy(islemYukleniyor = true, islemHatasi = null) }
+        viewModelScope.launch {
+            authRepository.rolGuncelle(kullanici, rol, personelId).fold(
+                onSuccess = {
+                    val liste = authRepository.tumKullanicilar().getOrNull() ?: _durum.value.kullanicilar
+                    yonetimListeleriniYenile()
+                    _durum.update { it.copy(islemYukleniyor = false, kullanicilar = liste) }
+                },
+                onFailure = { hata ->
+                    _durum.update { it.copy(islemYukleniyor = false, islemHatasi = hata.message) }
+                }
+            )
+        }
+    } // rolDegistir: başarılı kayıttan sonra listeyi yeniler.
 
     // Atama ve yönetim listelerini tüm kayıtlarla birlikte yeniler.
     private suspend fun yonetimListeleriniYenile() {

@@ -87,6 +87,7 @@ fun KoordinatorPaneliEkrani(onCikis: () -> Unit) {
     var kapasiteAcik by remember { mutableStateOf(false) }
     var aracYonetimAcik by remember { mutableStateOf(false) }
     var istatistikAcik by remember { mutableStateOf(false) }
+    var rolYonetimiAcik by remember { mutableStateOf(false) }
     var gecmisTalepId by remember { mutableStateOf<String?>(null) }
     var filtre by rememberSaveable { mutableStateOf(TalepFiltresi.TUMU) }
     val hata = durum.hata
@@ -139,6 +140,12 @@ fun KoordinatorPaneliEkrani(onCikis: () -> Unit) {
             OutlinedButton(onClick = { kapasiteAcik = true }) {
                 Text("Kapasite")
             } // Kapasite diyaloğunu açar; merkez adı ve seans başına hasta sayısı girilir.
+            OutlinedButton(onClick = {
+                koordinatorViewModel.kullanicilariYukle()
+                rolYonetimiAcik = true
+            }) {
+                Text("Kullanıcılar")
+            } // Rol yönetimi diyaloğunu açar.
         } // Yönetim araçları.
 
         Spacer(Modifier.height(8.dp))
@@ -302,6 +309,18 @@ fun KoordinatorPaneliEkrani(onCikis: () -> Unit) {
             onKapat = { aracYonetimAcik = false }
         )
     } // Araç/personel yönetim diyaloğu.
+
+    if (rolYonetimiAcik) {
+        RolYonetimiDiyalogu(
+            kullanicilar = durum.kullanicilar,
+            personeller = durum.personeller,
+            benimUid = durum.kullanici?.uid.orEmpty(),
+            yukleniyor = durum.islemYukleniyor,
+            hata = durum.islemHatasi,
+            onKaydet = koordinatorViewModel::rolDegistir,
+            onKapat = { rolYonetimiAcik = false }
+        )
+    } // Kullanıcı rol yönetimi diyaloğu.
 
     if (istatistikAcik) {
         IstatistikDiyalogu(talepler = durum.talepler, onKapat = { istatistikAcik = false })

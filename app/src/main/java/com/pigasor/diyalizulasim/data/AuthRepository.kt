@@ -165,6 +165,47 @@ class AuthRepository(
         return kullaniciGetir(uid)
     } // mevcutKullanici: rol ekranlarının hasta/koordinatör bilgisini yeniden yüklemesini sağlar.
 
+    // Tüm kullanıcı profillerini ada göre sıralı getirir; kurallar gereği yalnızca koordinatör okuyabilir.
+    suspend fun tumKullanicilar(): Result<List<AppUser>> {
+        return try {
+            val belgeler = firestore.collection("users").get().await()
+            Result.success(belgeler.documents.mapNotNull { it.toAppUser() }.sortedBy { it.name.lowercase() })
+        } catch (e: Exception) {
+            Result.failure(Exception("Kullanıcı listesi alınamadı."))
+        }
+    } // tumKullanicilar: rol yönetimi ekranının listesini sağlar.
+
+    // Kullanıcının rolünü değiştirir; görevliyse personel kaydını hesaba bağlar.
+    suspend fun rolGuncelle(kullanici: AppUser, rol: UserRole, personelId: String): Result<Unit> {
+        val uid = kullanici.uid
+        if (uid == auth.currentUser?.uid) {
+            return Result.failure(Exception("Kendi rolünüzü değiştiremezsiniz."))
+        }
+        if (rol == UserRole.DRIVER && personelId.isBlank()) {
+            return Result.failure(Exception("Görevli için personel kaydı seçin."))
+        }
+        val baglanacakPersonel = if (rol == UserRole.DRIVER) personelId else ""
+        return try {
+            val batch = firestore.batch()
+            batch.update(
+                firestore.collection("users").document(uid),
+                mapOf("role" to rol.name, "personnelId" to baglanacakPersonel)
+            )
+            val eskiPersonel = kullanici.personnelId
+            if (eskiPersonel.isNotEmpty() && eskiPersonel != baglanacakPersonel) {
+                batch.update(firestore.collection("personnel").document(eskiPersonel), "driverUid", "")
+            } // Eski personel kaydı bu hesaptan ayrılır.
+            if (baglanacakPersonel.isNotEmpty()) {
+                // Bildirimler personel kaydındaki driverUid ile görevliye ulaşır.
+                batch.update(firestore.collection("personnel").document(baglanacakPersonel), "driverUid", uid)
+            }
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(Exception("Rol güncellenemedi. Lütfen tekrar deneyin."))
+        }
+    } // rolGuncelle: rol ve personel bağlantısını tek seferde (batch) yazar.
+
     // UID ile Firestore profilini okur; belge yoksa null döndürür.
     private suspend fun kullaniciGetir(uid: String): AppUser? {
         val belge = firestore.collection("users").document(uid).get().await()
