@@ -44,7 +44,8 @@ fun BildirimButonu(
 fun BildirimDiyalogu(
     bildirimler: List<Bildirim>,
     onOkunduIsaretle: () -> Unit,
-    onKapat: () -> Unit
+    onKapat: () -> Unit,
+    onSil: ((String) -> Unit)? = null
 ) {
     AlertDialog(
         onDismissRequest = onKapat,
@@ -74,6 +75,11 @@ fun BildirimDiyalogu(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 ) // Bildirimin geliş zamanı.
+                            }
+                            if (onSil != null) {
+                                TextButton(onClick = { onSil(bildirim.id) }) {
+                                    Text("Sil", color = MaterialTheme.colorScheme.error)
+                                } // Yalnızca koordinatöre verilir.
                             }
                             Spacer(Modifier.height(6.dp))
                             HorizontalDivider()

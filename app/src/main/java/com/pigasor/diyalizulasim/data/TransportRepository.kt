@@ -111,7 +111,7 @@ class TransportRepository(
                     userId = "",
                     personnelId = "",
                     baslik = "Yeni ulaşım talebi",
-                    mesaj = "${Guvenlik.adMaskele(talep.patientName)} • " +
+                    mesaj = "${Guvenlik.bildirimAdi(talep.patientName)} • " +
                         "${Guvenlik.tarihIsoDanTurkce(talep.sessionDate)} ${talep.sessionTime} • " +
                         talep.centerName,
                     talepId = talepRef.id,
@@ -137,7 +137,8 @@ class TransportRepository(
     ): Map<String, Any> {
         return mapOf(
             "slotId" to slotId,
-            "patientId" to uid,
+            // Hasta yakını talep açarsa talep bağlı hastanın adına kaydedilir.
+            "patientId" to talep.patientId.ifBlank { uid },
             "patientName" to talep.patientName,
             "patientPhone" to talep.patientPhone,
             "sessionDate" to talep.sessionDate,
@@ -736,7 +737,7 @@ class TransportRepository(
                     userId = personel.driverUid,
                     personnelId = personel.id,
                     baslik = "Yeni yolculuk atandı",
-                    mesaj = "${Guvenlik.adMaskele(talep.patientName)} • " +
+                    mesaj = "${Guvenlik.bildirimAdi(talep.patientName)} • " +
                         "${Guvenlik.tarihIsoDanTurkce(talep.sessionDate)} ${talep.sessionTime} • " +
                         "Alınma $planlananAlinmaSaati" +
                         if (gecikmeBekliyor) {
@@ -920,7 +921,7 @@ class TransportRepository(
                             userId = "",
                             personnelId = "",
                             baslik = "Dönüş planı onayı bekliyor",
-                            mesaj = "${Guvenlik.adMaskele(hastaAdi)} • Dönüş: " +
+                            mesaj = "${Guvenlik.bildirimAdi(hastaAdi)} • Dönüş: " +
                                 Guvenlik.kisaZamanGorunen(donusPlaniZamani),
                             talepId = talepId,
                             olusturanUid = guncelleyen.uid,
@@ -964,6 +965,7 @@ class TransportRepository(
                 return Result.failure(Exception("Gecikme nedenini en az 3 karakterle yazın."))
             }
         }
+        val geriAl = hazirlik == ReadinessStatus.DELAYED && talep.status == TransportStatus.ON_THE_WAY
         return try {
             val talepRef = firestore.collection("transportRequests").document(talep.id)
             val simdi = System.currentTimeMillis()
@@ -991,7 +993,13 @@ class TransportRepository(
                     // Görevliye mesaj yalnızca koordinatör onayından sonra talep belgesine taşınır.
                     "delayDriverMessage" to "",
                     "updatedAt" to simdi
-                ),
+                ) + if (geriAl) {
+                    // Araç hastaya giderken gelen gecikme, işi "Planlandı" adımına geri alır;
+                    // görevli hazır olunca yeniden "Hastaya gidiliyor" adımını başlatır.
+                    mapOf("status" to TransportStatus.PLANNED.name)
+                } else {
+                    emptyMap()
+                },
                 SetOptions.merge()
             )
             batch.set(
@@ -1000,7 +1008,7 @@ class TransportRepository(
                     "type" to HistoryType.READINESS.name,
                     "value" to hazirlik.name,
                     "note" to if (hazirlik == ReadinessStatus.DELAYED) {
-                        "$gecikmeDakika dk"
+                        "$gecikmeDakika dk" + if (geriAl) " • iş 'Planlandı' adımına alındı" else ""
                     } else {
                         ""
                     },
@@ -1016,7 +1024,7 @@ class TransportRepository(
                     firestore.collection("delayReports").document(talep.id),
                     mapOf<String, Any>(
                         "requestId" to talep.id,
-                        "patientId" to guncelleyen.uid,
+                        "patientId" to talep.patientId,
                         "minutes" to gecikmeDakika,
                         "reason" to temizSebep,
                         "driverMessage" to temizMesaj,
@@ -1031,10 +1039,11 @@ class TransportRepository(
                 "Hasta gecikecek"
             }
             val mesaj = if (hazirlik == ReadinessStatus.READY) {
-                "${Guvenlik.adMaskele(talep.patientName)} hazır olduğunu bildirdi."
+                "${Guvenlik.bildirimAdi(talep.patientName)} hazır olduğunu bildirdi."
             } else {
-                "${Guvenlik.adMaskele(talep.patientName)} " +
+                "${Guvenlik.bildirimAdi(talep.patientName)} " +
                     "$gecikmeDakika dk gecikeceğini bildirdi. " +
+                    (if (geriAl) "İş 'Planlandı' adımına alındı. " else "") +
                     "Gecikme nedeni koordinatör panelinde."
             }
             batch.set(
@@ -1135,9 +1144,29 @@ class TransportRepository(
     // Hastanın talebini iptal eder; seans doluluğunu azaltır ve taraflara haber verir.
     // Hastanın yola çıkılmamış talebinde kurala uygun alanları günceller.
     // Tarih/saat/merkez kapasite sayacı nedeniyle değiştirilemez (firestore.rules ile aynı liste).
-    suspend fun talepDuzenle(talep: TransportRequest): Result<Unit> {
+    // Değişiklik durum geçmişine yazılır; koordinatöre ve atanmış görevliye bildirim gider.
+    suspend fun talepDuzenle(talep: TransportRequest, guncelleyen: AppUser): Result<Unit> {
         return try {
-            firestore.collection("transportRequests").document(talep.id).update(
+            val talepRef = firestore.collection("transportRequests").document(talep.id)
+            val simdi = System.currentTimeMillis()
+            val eski = talepRef.get().await().toTransportRequest()
+                ?: throw IllegalStateException("Talep bulunamadı.")
+            val degisenler = buildList {
+                if (eski.pickupAddress != talep.pickupAddress) add("adres")
+                if (eski.roundTrip != talep.roundTrip) add("gidiş-dönüş")
+                if (eski.companionRequired != talep.companionRequired ||
+                    eski.companionName != talep.companionName ||
+                    eski.companionPhone != talep.companionPhone ||
+                    eski.companionRelation != talep.companionRelation
+                ) add("refakatçi")
+                if (eski.wheelchairRequired != talep.wheelchairRequired) add("tekerlekli sandalye")
+                if (eski.note != talep.note) add("not")
+            }
+            if (degisenler.isEmpty()) return Result.success(Unit)
+            val ozet = degisenler.joinToString(", ")
+            val batch = firestore.batch()
+            batch.update(
+                talepRef,
                 mapOf<String, Any>(
                     "pickupAddress" to talep.pickupAddress,
                     "pickupLat" to talep.pickupLat,
@@ -1149,11 +1178,54 @@ class TransportRepository(
                     "companionRelation" to talep.companionRelation,
                     "wheelchairRequired" to talep.wheelchairRequired,
                     "note" to talep.note,
-                    "updatedAt" to System.currentTimeMillis()
+                    "updatedAt" to simdi
                 )
-            ).await()
+            )
+            batch.set(
+                talepRef.collection("history").document(),
+                mapOf<String, Any>(
+                    "type" to HistoryType.NOTE.name,
+                    "value" to "EDITED",
+                    "note" to "Talep düzenlendi: $ozet",
+                    "updatedBy" to guncelleyen.uid,
+                    "updatedByName" to guncelleyen.name,
+                    "timestamp" to simdi
+                )
+            )
+            val mesaj = "${Guvenlik.bildirimAdi(eski.patientName)} • " +
+                "${Guvenlik.tarihIsoDanTurkce(eski.sessionDate)} ${eski.sessionTime} talebi güncellendi: $ozet"
+            batch.set(
+                firestore.collection("notifications").document(),
+                bildirimVerisi(
+                    hedef = BildirimHedefi.COORDINATOR,
+                    userId = "",
+                    personnelId = "",
+                    baslik = "Talep düzenlendi",
+                    mesaj = mesaj,
+                    talepId = talep.id,
+                    olusturanUid = guncelleyen.uid,
+                    zaman = simdi
+                )
+            )
+            if (eski.personnelId.isNotBlank()) {
+                batch.set(
+                    firestore.collection("notifications").document(),
+                    bildirimVerisi(
+                        hedef = BildirimHedefi.DRIVER,
+                        userId = "",
+                        personnelId = eski.personnelId,
+                        baslik = "Talep düzenlendi",
+                        mesaj = mesaj,
+                        talepId = talep.id,
+                        olusturanUid = guncelleyen.uid,
+                        zaman = simdi
+                    )
+                )
+            }
+            batch.commit().await()
             Result.success(Unit)
         } catch (e: Exception) {
+            Log.w("TransportRepository", "Talep güncellenemedi", e)
             Result.failure(Exception("Talep güncellenemedi. Yolculuk başlamış olabilir."))
         }
     } // talepDuzenle: yalnızca hastanın değiştirmesine izin verilen alanları yazar.
@@ -1217,7 +1289,7 @@ class TransportRepository(
                     )
                 )
                 val baslik = "Ulaşım talebi iptal edildi"
-                val mesaj = "${Guvenlik.adMaskele(talep.patientName)} • " +
+                val mesaj = "${Guvenlik.bildirimAdi(talep.patientName)} • " +
                     "${Guvenlik.tarihIsoDanTurkce(talep.sessionDate)} ${talep.sessionTime} talebini iptal etti."
                 islem.set(
                     firestore.collection("notifications").document(),
@@ -1430,7 +1502,7 @@ class TransportRepository(
                     )
                 )
 
-                val maske = Guvenlik.adMaskele(hastaAdi)
+                val maske = Guvenlik.bildirimAdi(hastaAdi)
                 if (personelId.isNotBlank()) {
                     val soforMesaji = buildString {
                         append("$maske • $dakika dk gecikme onaylandı.")
@@ -1541,9 +1613,87 @@ class TransportRepository(
                     else -> EtaHedefi.HOME
                 }
                 val simdi = System.currentTimeMillis()
+                // Gidişte gecikme seans (ve alınma) saatini, dönüşte dönüş saatini kaydırır.
+                val zamanGuncellemeleri = mutableMapOf<String, Any>()
+                var zamanMetni = ""
+                if (durum == TransportStatus.AT_CENTER) {
+                    val donus = (belge.get("returnPlannedAt") as? Number)?.toLong() ?: 0L
+                    if (donus > 0L) {
+                        val yeniDonus = donus + dakika * 60_000L
+                        zamanGuncellemeleri["returnPlannedAt"] = yeniDonus
+                        zamanMetni = "Yeni dönüş: ${Guvenlik.kisaZamanGorunen(yeniDonus)}"
+                    }
+                } else {
+                    val tarih = belge.getString("sessionDate") ?: ""
+                    val saat = belge.getString("sessionTime") ?: ""
+                    val alinma = belge.getString("plannedPickupTime") ?: ""
+                    val merkezAdi = belge.getString("centerName") ?: ""
+                    val kapasite = (belge.get("centerCapacity") as? Number)?.toInt() ?: 0
+                    val yeniSeans = Guvenlik.zamaniErtele(tarih, saat, dakika)
+                    if (yeniSeans != null) {
+                        zamanGuncellemeleri["sessionDate"] = yeniSeans.first
+                        zamanGuncellemeleri["sessionTime"] = yeniSeans.second
+                        if (alinma.isNotBlank() && durum != TransportStatus.PICKED_UP) {
+                            Guvenlik.zamaniErtele(tarih, alinma, dakika)?.second?.let {
+                                zamanGuncellemeleri["plannedPickupTime"] = it
+                            }
+                        }
+                        zamanMetni = "Yeni seans: ${Guvenlik.tarihIsoDanTurkce(yeniSeans.first)} " +
+                            yeniSeans.second
+                        // Seans dilimi değişirse doluluk sayacı taşınır; aynı belge iki kez okunmaz.
+                        // shortcut: görevli gecikmesi kapasite doluysa da taşır, koordinatör ayarlar.
+                        val eskiSlotId = Kapasite.slotBelgesiId(merkezAdi, tarih, saat)
+                        val yeniSlotId = Kapasite.slotBelgesiId(
+                            merkezAdi, yeniSeans.first, yeniSeans.second
+                        )
+                        if (kapasite > 0 && eskiSlotId != null && yeniSlotId != null &&
+                            eskiSlotId != yeniSlotId
+                        ) {
+                            val eskiRef = firestore.collection("slotAvailability").document(eskiSlotId)
+                            val yeniRef = firestore.collection("slotAvailability").document(yeniSlotId)
+                            val eskiSlot = islem.get(eskiRef)
+                            val yeniSlot = islem.get(yeniRef)
+                            zamanGuncellemeleri["slotId"] = yeniSlotId
+                            val eskiDolu = (eskiSlot.get("booked") as? Number)?.toInt() ?: 0
+                            if (eskiSlot.exists() && eskiDolu > 0) {
+                                islem.update(
+                                    eskiRef,
+                                    mapOf(
+                                        "booked" to eskiDolu - 1,
+                                        "updatedAt" to simdi,
+                                        "lastRequestId" to talepId
+                                    )
+                                )
+                            }
+                            if (yeniSlot.exists()) {
+                                islem.update(
+                                    yeniRef,
+                                    mapOf(
+                                        "booked" to ((yeniSlot.get("booked") as? Number)?.toInt() ?: 0) + 1,
+                                        "updatedAt" to simdi,
+                                        "lastRequestId" to talepId
+                                    )
+                                )
+                            } else {
+                                islem.set(
+                                    yeniRef,
+                                    mapOf(
+                                        "centerName" to merkezAdi,
+                                        "date" to yeniSeans.first,
+                                        "session" to Kapasite.seansDilimi(yeniSeans.second)?.name.orEmpty(),
+                                        "booked" to 1,
+                                        "updatedAt" to simdi,
+                                        "lastRequestId" to talepId
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+                val varisSaati = Guvenlik.saatGorunen(simdi + yeniEta * 60_000L)
                 islem.update(
                     talepRef,
-                    mapOf<String, Any>(
+                    zamanGuncellemeleri + mapOf<String, Any>(
                         "driverDelayMinutes" to dakika,
                         "driverDelayStatus" to DriverDelayStatus.INFO.name,
                         "driverDelayTarget" to etaHedefi.name,
@@ -1575,13 +1725,13 @@ class TransportRepository(
                     mapOf<String, Any>(
                         "type" to HistoryType.DRIVER_DELAY.name,
                         "value" to DriverDelayStatus.INFO.name,
-                        "note" to "$dakika dk",
+                        "note" to "$dakika dk" + if (zamanMetni.isNotBlank()) " • $zamanMetni" else "",
                         "updatedBy" to guncelleyen.uid,
                         "updatedByName" to guncelleyen.name,
                         "timestamp" to simdi
                     )
                 )
-                val maske = Guvenlik.adMaskele(hastaAdi)
+                val maske = Guvenlik.bildirimAdi(hastaAdi)
                 islem.set(
                     firestore.collection("notifications").document(),
                     bildirimVerisi(
@@ -1590,6 +1740,7 @@ class TransportRepository(
                         personnelId = "",
                         baslik = "Görevli gecikecek",
                         mesaj = "$maske • $dakika dk gecikme bildirdi. " +
+                            (if (zamanMetni.isNotBlank()) "$zamanMetni. " else "") +
                             "Gecikme nedeni koordinatör panelinde.",
                         talepId = talepId,
                         olusturanUid = guncelleyen.uid,
@@ -1604,7 +1755,8 @@ class TransportRepository(
                             userId = hastaId,
                             personnelId = "",
                             baslik = "Araç gecikmesi",
-                            mesaj = "Tahmini varış: $yeniEta dk",
+                            mesaj = "Tahmini varış: $yeniEta dk ($varisSaati)" +
+                                if (zamanMetni.isNotBlank()) " • $zamanMetni" else "",
                             talepId = talepId,
                             olusturanUid = guncelleyen.uid,
                             zaman = simdi
@@ -1831,7 +1983,7 @@ class TransportRepository(
                             userId = personel.driverUid,
                             personnelId = personel.id,
                             baslik = "Dönüş görevi onaylandı",
-                            mesaj = "${Guvenlik.adMaskele(hastaAdi)} • Dönüş: $saat",
+                            mesaj = "${Guvenlik.bildirimAdi(hastaAdi)} • Dönüş: $saat",
                             talepId = talepId,
                             olusturanUid = guncelleyen.uid,
                             zaman = simdi
@@ -1846,6 +1998,93 @@ class TransportRepository(
             Result.failure(Exception(mesaj))
         }
     } // returnPlaniOnayla: uygunluk kontrolü, dönüş ataması, geçmiş ve bildirimleri yazar.
+
+    // Koordinatör talebi tamamen siler: geçmiş, gecikme raporları, bildirimler ve
+    // (iptal edilmemişse) seans doluluk sayacı aynı toplu yazımda temizlenir.
+    suspend fun talepSil(talepId: String): Result<Unit> {
+        return try {
+            val talepRef = firestore.collection("transportRequests").document(talepId)
+            val belge = talepRef.get().await()
+            if (!belge.exists()) return Result.success(Unit)
+            val gecmis = talepRef.collection("history").get().await()
+            val bildirimler = firestore.collection("notifications")
+                .whereEqualTo("requestId", talepId).get().await()
+            val batch = firestore.batch()
+            if (belge.getString("status") != TransportStatus.CANCELLED.name) {
+                val slotId = Kapasite.slotBelgesiId(
+                    belge.getString("centerName") ?: "",
+                    belge.getString("sessionDate") ?: "",
+                    belge.getString("sessionTime") ?: ""
+                )
+                if (slotId != null) {
+                    val slotRef = firestore.collection("slotAvailability").document(slotId)
+                    val slot = slotRef.get().await()
+                    val dolu = (slot.get("booked") as? Number)?.toInt() ?: 0
+                    if (slot.exists() && dolu > 0) {
+                        batch.update(
+                            slotRef,
+                            mapOf(
+                                "booked" to dolu - 1,
+                                "updatedAt" to System.currentTimeMillis(),
+                                "lastRequestId" to talepId
+                            )
+                        )
+                    }
+                }
+            }
+            gecmis.documents.forEach { batch.delete(it.reference) }
+            bildirimler.documents.forEach { batch.delete(it.reference) }
+            batch.delete(firestore.collection("delayReports").document(talepId))
+            batch.delete(firestore.collection("driverDelayReports").document(talepId))
+            batch.delete(talepRef)
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Log.w("TransportRepository", "Talep silinemedi", e)
+            Result.failure(Exception("Talep silinemedi. Lütfen tekrar deneyin."))
+        }
+    } // talepSil: kalıcı silme; geri alınamaz.
+
+    // Koordinatör aracı siler.
+    suspend fun aracSil(aracId: String): Result<Unit> = runCatching {
+        firestore.collection("vehicles").document(aracId).delete().await()
+        Unit
+    }.recoverCatching { throw Exception("Araç silinemedi.") }
+
+    // Koordinatör personeli siler; bağlı görevli hesabının personel bağlantısı da kaldırılır.
+    suspend fun personelSil(personel: Personnel): Result<Unit> = runCatching {
+        val batch = firestore.batch()
+        if (personel.driverUid.isNotBlank()) {
+            batch.update(
+                firestore.collection("users").document(personel.driverUid),
+                mapOf("personnelId" to "")
+            )
+        }
+        batch.delete(firestore.collection("personnel").document(personel.id))
+        batch.commit().await()
+        Unit
+    }.recoverCatching { throw Exception("Personel silinemedi.") }
+
+    // Koordinatör kullanıcı profilini siler; giriş hesabı Firebase Auth'ta kalır.
+    suspend fun kullaniciSil(kullanici: AppUser): Result<Unit> = runCatching {
+        val batch = firestore.batch()
+        if (kullanici.personnelId.isNotBlank()) {
+            batch.update(
+                firestore.collection("personnel").document(kullanici.personnelId),
+                mapOf("driverUid" to "")
+            )
+        }
+        batch.delete(firestore.collection("relativeLinks").document(kullanici.uid))
+        batch.delete(firestore.collection("users").document(kullanici.uid))
+        batch.commit().await()
+        Unit
+    }.recoverCatching { throw Exception("Kullanıcı silinemedi.") }
+
+    // Koordinatör bildirimi siler.
+    suspend fun bildirimSil(bildirimId: String): Result<Unit> = runCatching {
+        firestore.collection("notifications").document(bildirimId).delete().await()
+        Unit
+    }.recoverCatching { throw Exception("Bildirim silinemedi.") }
 
     // Bildirim belgesini tek başına gönderir; çağıran tarafta hata yutulabilir.
     private suspend fun bildirimGonder(
@@ -1901,7 +2140,7 @@ class TransportRepository(
         durum: TransportStatus,
         hastaAdi: String
     ): Pair<String, String>? {
-        val maske = Guvenlik.adMaskele(hastaAdi)
+        val maske = Guvenlik.bildirimAdi(hastaAdi)
         return when (durum) {
             TransportStatus.ON_THE_WAY -> "Görevli yolda" to "$maske için görevli yola çıktı."
             TransportStatus.PICKED_UP -> "Hasta alındı" to "$maske araca alındı."

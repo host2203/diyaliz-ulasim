@@ -13,6 +13,7 @@ import com.pigasor.diyalizulasim.model.Bildirim
 import com.pigasor.diyalizulasim.model.BildirimHedefi
 import com.pigasor.diyalizulasim.model.ReadinessStatus
 import com.pigasor.diyalizulasim.model.TransportRequest
+import com.pigasor.diyalizulasim.model.UserRole
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -32,9 +33,12 @@ data class HastaDurumu(
     val islemHatasi: String? = null,
     val davetKodu: String? = null,
     val davetYukleniyor: Boolean = false,
-    val davetHatasi: String? = null
+    val davetHatasi: String? = null,
+    // Hasta yakını aynı paneli bağlı hasta adına kullanır.
+    val hastaAdi: String = ""
 ) { // HastaDurumu: arayüzün hangi veriyi göstereceğini tek nesnede belirler.
     val okunmamisSayisi: Int get() = bildirimler.count { !it.okundu }
+    val yakinModu: Boolean get() = kullanici?.role == UserRole.RELATIVE
 }
 
 // Hasta ekranının verilerini yükler ve Firestore değişikliklerini canlı izler.
@@ -55,7 +59,10 @@ class HastaViewModel @JvmOverloads constructor(
 
     init {
         yukle()
-    } // init: ekran ilk açıldığında kullanıcı ve talep yüklemesini başlatır.
+    }
+
+    // Aşağı çekerek yenilemede profil, talep ve bildirim dinleyicilerini yeniden kurar.
+    fun yenile() = yukle() // init: ekran ilk açıldığında kullanıcı ve talep yüklemesini başlatır.
 
     private fun yukle() {
         viewModelScope.launch {
@@ -65,14 +72,26 @@ class HastaViewModel @JvmOverloads constructor(
                     _durum.update { it.copy(yukleniyor = false, hata = "Oturum bulunamadı.") }
                     return@launch
                 }
-                _durum.update { it.copy(kullanici = kullanici, yukleniyor = false, hata = null) }
+                val hastaId = if (kullanici.role == UserRole.RELATIVE) {
+                    kullanici.linkedPatientId
+                } else {
+                    kullanici.uid
+                }
+                val hastaAdi = if (kullanici.role == UserRole.RELATIVE) {
+                    authRepository.kullaniciGetir(hastaId)?.name.orEmpty()
+                } else {
+                    kullanici.name
+                }
+                _durum.update {
+                    it.copy(kullanici = kullanici, hastaAdi = hastaAdi, yukleniyor = false, hata = null)
+                }
                 dinleyiciIs?.cancel()
                 dinleyiciIs = viewModelScope.launch {
-                    transportRepository.hastaTalepleriDinle(kullanici.uid).catch { Log.w("HastaViewModel", "Canlı dinleyici kapandı", it) }.collect { talepler ->
+                    transportRepository.hastaTalepleriDinle(hastaId).catch { Log.w("HastaViewModel", "Canlı dinleyici kapandı", it) }.collect { talepler ->
                         _durum.update { it.copy(talepler = talepler) }
                     }
                 }
-                bildirimleriDinle(kullanici)
+                bildirimleriDinle(hastaId)
             } catch (e: Exception) {
                 _durum.update { it.copy(yukleniyor = false, hata = "Veriler yüklenemedi.") }
             }
@@ -80,12 +99,12 @@ class HastaViewModel @JvmOverloads constructor(
     } // yukle: kullanıcı profilini okur ve talepleri gerçek zamanlı dinlemeye başlar.
 
     // Hastanın bildirim kutusunu dinler; yeni bildirimlerde cihaz bildirimi de gösterir.
-    private fun bildirimleriDinle(kullanici: AppUser) {
+    private fun bildirimleriDinle(hastaId: String) {
         bildirimIs?.cancel()
         bildirimIs = viewModelScope.launch {
             bildirimRepository.bildirimleriDinle(
                 hedef = BildirimHedefi.PATIENT,
-                userId = kullanici.uid,
+                userId = hastaId,
                 personnelId = ""
             ).catch { Log.w("HastaViewModel", "Canlı dinleyici kapandı", it) }.collect { liste ->
                 val oncekiIdler = _durum.value.bildirimler.map { it.id }.toSet()
@@ -144,7 +163,10 @@ class HastaViewModel @JvmOverloads constructor(
         }
     } // islemCalistir: sonuç zaten canlı dinleyiciyle listeye yansır.
 
-    fun talebiDuzenle(talep: TransportRequest) = islemCalistir { transportRepository.talepDuzenle(talep) }
+    fun talebiDuzenle(talep: TransportRequest) = islemCalistir {
+        val kullanici = _durum.value.kullanici ?: return@islemCalistir Result.failure(Exception("Oturum bulunamadı."))
+        transportRepository.talepDuzenle(talep, kullanici)
+    }
 
     // Hastanın kendi talebini gerekçesiyle iptal etmesini sağlar.
     fun talebiIptalEt(talep: TransportRequest, sebep: String) {

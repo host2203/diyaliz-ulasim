@@ -106,7 +106,10 @@ fun AppNavigation() {
         } // Koordinatör rotası: koordinatör girişinden sonra açılacak ekran.
 
         composable(Rotalar.YAKIN) {
-            YakinEkrani(onCikis = cikisYap)
+            YakinEkrani(
+                onCikis = cikisYap,
+                onYeniTalep = { navController.navigate(Rotalar.TALEP_FORMU) }
+            )
         } // Yakın rotası: hasta yakını girişinden sonra açılacak ekran.
 
         composable(Rotalar.GOREVLI) {

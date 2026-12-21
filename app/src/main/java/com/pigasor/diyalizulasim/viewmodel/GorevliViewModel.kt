@@ -57,6 +57,9 @@ class GorevliViewModel @JvmOverloads constructor(
         yukle()
     } // init: görevli paneli açıldığında kullanıcıyı ve atanmış işleri yükler.
 
+    // Aşağı çekerek yenilemede veriyi ve canlı dinleyicileri yeniden kurar.
+    fun yenile() = yukle()
+
     // Görevli profilini doğrular; atanmış talepleri ve kendi bildirimlerini canlı dinler.
     private fun yukle() {
         viewModelScope.launch {

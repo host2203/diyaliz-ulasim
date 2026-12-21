@@ -46,6 +46,9 @@ class YakinViewModel(
         yukle()
     } // init: yakın rolünü ve varsa mevcut bağlantıyı yükler.
 
+    // Aşağı çekerek yenilemede veriyi ve canlı dinleyicileri yeniden kurar.
+    fun yenile() = yukle()
+
     private fun yukle() {
         viewModelScope.launch {
             try {

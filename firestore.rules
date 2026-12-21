@@ -36,6 +36,19 @@ service cloud.firestore {
       return kullaniciVarMi() && kullaniciBelgesi().data.role == 'PATIENT';
     }
 
+    // Hasta yakını mı ve bu hastaya bağlı mı? Yakın, hastanın yapabildiği her işlemi onun adına yapar.
+    function yakiniMi(hastaId) {
+      return kullaniciVarMi()
+        && kullaniciBelgesi().data.role == 'RELATIVE'
+        && hastaId is string && hastaId != ''
+        && kullaniciBelgesi().data.linkedPatientId == hastaId;
+    }
+
+    // Hasta kendisi veya bağlı yakını mı?
+    function hastaAdinaMi(hastaId) {
+      return (hastaMi() && request.auth.uid == hastaId) || yakiniMi(hastaId);
+    }
+
     // Görevlinin bağlı olduğu personel kaydının kimliği.
     function gorevliPersonelId() {
       return kullaniciBelgesi().data.personnelId;
@@ -53,7 +66,8 @@ service cloud.firestore {
     // Kullanıcı profilleri: kişi kendi profilini okur/yazar, koordinatör okur.
     // Rol değişikliği kullanıcı tarafından yapılamaz; koordinatör Console'dan oluşturulur.
     match /users/{uid} {
-      allow read: if girisYapmis() && (request.auth.uid == uid || koordinatorMu());
+      // Bağlı hasta yakını, hastanın adına talep açabilmek için hasta profilini okur.
+      allow read: if girisYapmis() && (request.auth.uid == uid || koordinatorMu() || yakiniMi(uid));
       allow create: if girisYapmis() && request.auth.uid == uid
         && request.resource.data.role in ['PATIENT', 'RELATIVE'];
       allow update: if girisYapmis() && (
@@ -74,7 +88,7 @@ service cloud.firestore {
         ) ||
         koordinatorMu()
       );
-      allow delete: if false;
+      allow delete: if koordinatorMu() && request.auth.uid != uid;
     }
 
     // Hasta yakını davetleri: hasta kendi kodunu üretir, yakın kodu tüketir.
@@ -126,21 +140,20 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly([
              'patientId', 'patientName', 'inviteCode', 'createdAt'
            ]);
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if koordinatorMu();
     }
 
     // Araçlar: her giriş yapmış kullanıcı okuyabilir; yalnızca koordinatör yazar.
     match /vehicles/{vehicleId} {
       allow read: if girisYapmis();
-      allow create, update: if koordinatorMu();
-      allow delete: if false;
+      allow create, update, delete: if koordinatorMu();
     }
 
     // Diyaliz merkezleri: giriş yapan herkes okuyabilir; koordinatör yazabilir.
     match /centers/{centerId} {
       allow read: if girisYapmis();
-      allow create, update: if koordinatorMu();
-      allow delete: if false;
+      allow create, update, delete: if koordinatorMu();
     }
 
     // Seans doluluk sayaçları: yalnızca toplam sayı tutulur, kişisel veri yoktur.
@@ -178,22 +191,26 @@ service cloud.firestore {
         return request.resource.data.lastRequestId;
       }
 
-      // +1 (hasta): talep bu işlemde yeni oluşuyor ve bu sayaca bağlanıyor.
+      // Talep, istek yapan görevliye mi atanmış?
+      function talepGorevlisiMi(id) {
+        return gorevliMi() && get(talepYolu(id)).data.personnelId == gorevliPersonelId();
+      }
+
+      // +1 (hasta veya bağlı yakını): talep bu işlemde yeni oluşuyor ve bu sayaca bağlanıyor.
       function yeniTalepArtisi() {
-        return hastaMi()
-          && lastRequestId() is string
+        return lastRequestId() is string
           && !exists(talepYolu(lastRequestId()))
           && existsAfter(talepYolu(lastRequestId()))
-          && getAfter(talepYolu(lastRequestId())).data.patientId == request.auth.uid
+          && hastaAdinaMi(getAfter(talepYolu(lastRequestId())).data.patientId)
           && getAfter(talepYolu(lastRequestId())).data.slotId == slotId
           && slotaUyar(getAfter(talepYolu(lastRequestId())).data);
       }
 
-      // +1 (koordinatör): var olan talep bu dilime taşınıyor.
+      // +1 (koordinatör veya atanmış görevli gecikmesi): var olan talep bu dilime taşınıyor.
       function tasinanTalepArtisi() {
-        return koordinatorMu()
-          && lastRequestId() is string
+        return lastRequestId() is string
           && exists(talepYolu(lastRequestId()))
+          && (koordinatorMu() || talepGorevlisiMi(lastRequestId()))
           && !slotaUyar(get(talepYolu(lastRequestId())).data)
           && getAfter(talepYolu(lastRequestId())).data.slotId == slotId
           && slotaUyar(getAfter(talepYolu(lastRequestId())).data);
@@ -208,14 +225,26 @@ service cloud.firestore {
           && talepBuSlotaBagli(get(talepYolu(lastRequestId())).data)
           && slotaUyar(get(talepYolu(lastRequestId())).data)
           && (koordinatorMu()
-              || get(talepYolu(lastRequestId())).data.patientId == request.auth.uid);
+              || hastaAdinaMi(get(talepYolu(lastRequestId())).data.patientId));
       }
 
-      // -1 (koordinatör): talep bu dilimden başka dilime taşınıyor.
-      function tasinanTalepAzalisi() {
+      // -1 (koordinatör): aktif talep tamamen siliniyor.
+      function silmeAzalisi() {
         return koordinatorMu()
           && lastRequestId() is string
           && exists(talepYolu(lastRequestId()))
+          && !existsAfter(talepYolu(lastRequestId()))
+          && get(talepYolu(lastRequestId())).data.status != 'CANCELLED'
+          && talepBuSlotaBagli(get(talepYolu(lastRequestId())).data)
+          && slotaUyar(get(talepYolu(lastRequestId())).data);
+      }
+
+      // -1 (koordinatör veya atanmış görevli gecikmesi): talep bu dilimden başka dilime taşınıyor.
+      function tasinanTalepAzalisi() {
+        return lastRequestId() is string
+          && exists(talepYolu(lastRequestId()))
+          && existsAfter(talepYolu(lastRequestId()))
+          && (koordinatorMu() || talepGorevlisiMi(lastRequestId()))
           && talepBuSlotaBagli(get(talepYolu(lastRequestId())).data)
           && slotaUyar(get(talepYolu(lastRequestId())).data)
           && !slotaUyar(getAfter(talepYolu(lastRequestId())).data);
@@ -240,18 +269,17 @@ service cloud.firestore {
           (request.resource.data.booked == resource.data.booked + 1
             && (yeniTalepArtisi() || tasinanTalepArtisi()))
           || (request.resource.data.booked == resource.data.booked - 1
-            && (iptalAzalisi() || tasinanTalepAzalisi()))
+            && (iptalAzalisi() || tasinanTalepAzalisi() || silmeAzalisi()))
         );
 
-      allow delete: if false;
+      allow delete: if koordinatorMu();
     }
 
     // Görevli personel kayıtları: koordinatör yönetir; görevli yalnızca kendi kaydını okur.
     match /personnel/{personnelId} {
       allow read: if koordinatorMu() ||
         (gorevliMi() && gorevliPersonelId() == personnelId);
-      allow create, update: if koordinatorMu();
-      allow delete: if false;
+      allow create, update, delete: if koordinatorMu();
     }
 
     // Ulaşım talepleri ve durum geçmişi.
@@ -279,9 +307,14 @@ service cloud.firestore {
           && kullaniciBelgesi().data.linkedPatientId == resource.data.patientId;
       }
 
+      // Hasta kendisi veya bağlı yakını mı? (Yakın, hastanın tüm kontrollerini kullanır.)
+      function hastaAdinaIslemMi() {
+        return girisYapmis() && hastaAdinaMi(resource.data.patientId);
+      }
+
       // Hasta yalnızca güvenli alanları düzenleyebilir; durum/atama değiştiremez.
       function hastaDuzenleyebilirMi() {
-        return talepSahibiMi()
+        return hastaAdinaIslemMi()
           && resource.data.status in ['REQUESTED', 'PLANNED']
           && request.resource.data.patientId == resource.data.patientId
           && request.resource.data.createdBy == resource.data.createdBy
@@ -292,13 +325,13 @@ service cloud.firestore {
                'pickupAddress',
                'pickupLat', 'pickupLng', 'roundTrip', 'companionRequired',
                'companionName', 'companionPhone', 'companionRelation',
-               'wheelchairRequired', 'note', 'updatedAt'
+               'wheelchairRequired', 'note', 'patientPhone', 'updatedAt'
              ]);
       }
 
       // Hasta talebini iptal edebilir; iptal gerekçesini kendisi yazar.
       function hastaIptalEdebilirMi() {
-        return talepSahibiMi()
+        return hastaAdinaIslemMi()
           && resource.data.status in ['REQUESTED', 'PLANNED']
           && request.resource.data.status == 'CANCELLED'
           && request.resource.data.cancelledBy == request.auth.uid
@@ -309,8 +342,13 @@ service cloud.firestore {
 
       // Hasta yalnızca yolculuk başlamadan hazırlık bildirimini güncelleyebilir.
       // Gecikme onayı, erteleme bilgisi ve görevli mesajı yalnızca koordinatöre aittir.
+      // Araç yoldayken (ON_THE_WAY) gelen gecikme, işi "Planlandı" adımına geri alır.
       function hastaHazirlikGuncelleyebilirMi() {
-        return talepSahibiMi()
+        return hastaAdinaIslemMi()
+          && (request.resource.data.status == resource.data.status
+              || (resource.data.status == 'ON_THE_WAY'
+                  && request.resource.data.status == 'PLANNED'
+                  && request.resource.data.readiness == 'DELAYED'))
           && resource.data.status in ['REQUESTED', 'PLANNED', 'ON_THE_WAY']
           && request.resource.data.delayOverride == false
           && (!('delayRescheduled' in request.resource.data)
@@ -331,8 +369,16 @@ service cloud.firestore {
                'delayOverrideByName', 'delayOverrideAt',
                'delayRescheduled', 'delayPreviousSessionDate',
                'delayPreviousSessionTime', 'delayPreviousPickupTime',
-               'delayDriverMessage'
+               'delayDriverMessage', 'status'
              ]);
+      }
+
+      // Hasta profil telefonunu değiştirince açık taleplerdeki numara güncellenir.
+      function hastaTelefonGuncelleyebilirMi() {
+        return hastaAdinaIslemMi()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['patientPhone', 'updatedAt'])
+          && request.resource.data.patientPhone
+            == get(/databases/$(database)/documents/users/$(resource.data.patientId)).data.phone;
       }
 
       // Koordinatör atama ve durum alanlarını güncelleyebilir; hasta kimliğini değiştiremez.
@@ -408,8 +454,18 @@ service cloud.firestore {
                'driverDelayMinutes', 'driverDelayStatus', 'driverDelayTarget',
                'driverDelayUpdatedAt', 'driverDelayApprovedAt',
                'driverDelayApprovedBy', 'driverDelayApprovedByName',
-               'etaMinutes', 'etaTarget', 'etaUpdatedAt', 'updatedAt'
+               'etaMinutes', 'etaTarget', 'etaUpdatedAt', 'updatedAt',
+               'sessionDate', 'sessionTime', 'plannedPickupTime', 'slotId', 'returnPlannedAt'
              ])
+          // Gidişte gecikme seans/alınma saatini, dönüşte dönüş saatini kaydırır.
+          && ((request.resource.data.sessionDate == resource.data.sessionDate
+               && request.resource.data.sessionTime == resource.data.sessionTime
+               && request.resource.data.get('plannedPickupTime', '') == resource.data.get('plannedPickupTime', '')
+               && request.resource.data.get('slotId', '') == resource.data.get('slotId', ''))
+              || resource.data.status in ['PLANNED', 'ON_THE_WAY', 'PICKED_UP'])
+          && (request.resource.data.get('returnPlannedAt', 0) == resource.data.get('returnPlannedAt', 0)
+              || (resource.data.status == 'AT_CENTER'
+                  && request.resource.data.returnPlannedAt > resource.data.get('returnPlannedAt', 0)))
           && request.resource.data.driverDelayStatus == 'INFO'
           && ((resource.data.status in ['PLANNED', 'ON_THE_WAY']
                && request.resource.data.driverDelayTarget == 'HOME')
@@ -454,21 +510,24 @@ service cloud.firestore {
       }
 
       // Tüm görevli güncelleme yollarını tek fonksiyonda toplar.
+      // Değişen alana göre tek dal seçilir; böylece kural 1000 ifade sınırını aşmaz.
       function gorevliGuncelleyebilirMi() {
-        return gorevliDurumGuncelleyebilirMi()
-          || gorevliBacakDurumGuncelleyebilirMi()
-          || gorevliGecikmeGuncelleyebilirMi()
-          || gorevliEtaGuncelleyebilirMi()
-          || gorevliDonusuBaslatabilirMi();
+        return gorevliMi() && (
+          request.resource.data.status != resource.data.status
+            ? (gorevliDurumGuncelleyebilirMi() || gorevliBacakDurumGuncelleyebilirMi())
+            : request.resource.data.get('returnStartedAt', 0) != resource.data.get('returnStartedAt', 0)
+              ? gorevliDonusuBaslatabilirMi()
+              : request.resource.data.get('driverDelayUpdatedAt', 0) != resource.data.get('driverDelayUpdatedAt', 0)
+                ? gorevliGecikmeGuncelleyebilirMi()
+                : gorevliEtaGuncelleyebilirMi());
       }
 
       // Hasta, koordinatör ve atanmış görevli talebi okuyabilir.
       allow read: if girisYapmis() &&
         (talepSahibiMi() || koordinatorMu() || talepYakiniMi() || talebeAtanmisGorevliMi());
 
-      // Yeni talep yalnızca hasta tarafından ve temiz bir başlangıç durumuyla oluşturulur.
-      allow create: if hastaMi()
-        && request.resource.data.patientId == request.auth.uid
+      // Yeni talep hasta veya bağlı yakını tarafından, temiz bir başlangıç durumuyla oluşturulur.
+      allow create: if hastaAdinaMi(request.resource.data.patientId)
         && request.resource.data.status == 'REQUESTED'
         && request.resource.data.readiness == 'NOT_SET'
         && request.resource.data.vehicleId == ''
@@ -506,14 +565,16 @@ service cloud.firestore {
         && (!('returnStartedAt' in request.resource.data)
             || request.resource.data.returnStartedAt == 0);
 
-      allow update: if hastaDuzenleyebilirMi()
-        || hastaIptalEdebilirMi()
-        || hastaHazirlikGuncelleyebilirMi()
-        || koordinatorGuncelleyebilirMi()
-        || gorevliGuncelleyebilirMi();
+      allow update: if koordinatorGuncelleyebilirMi()
+        || gorevliGuncelleyebilirMi()
+        || (hastaAdinaIslemMi() && (
+          hastaDuzenleyebilirMi()
+          || hastaIptalEdebilirMi()
+          || hastaHazirlikGuncelleyebilirMi()
+          || hastaTelefonGuncelleyebilirMi()));
 
-      // Kayıtlar silinmez; iptal durumu kullanılır.
-      allow delete: if false;
+      // Hasta/görevli silemez (iptal kullanılır); koordinatör kaydı tamamen silebilir.
+      allow delete: if koordinatorMu();
 
       // Durum geçmişi: yalnızca eklenir, sonradan değiştirilemez.
       match /history/{eventId} {
@@ -542,15 +603,20 @@ service cloud.firestore {
         // Koordinatör atama/hazırlık olaylarını; hasta yalnızca hazırlık bildirimini;
         // görevli yalnızca kendi durum adımını yazabilir.
         allow create: if koordinatorMu()
-          || (gecmisSahibiMi() && request.resource.data.type == 'READINESS')
-          || (gecmisSahibiMi()
+          || ((gecmisSahibiMi() || gecmisYakiniMi()) && request.resource.data.type == 'READINESS')
+          || ((gecmisSahibiMi() || gecmisYakiniMi())
               && request.resource.data.type == 'CANCELLATION'
               && request.resource.data.value == 'CANCELLED')
+          || ((gecmisSahibiMi() || gecmisYakiniMi())
+              && request.resource.data.type == 'NOTE'
+              && request.resource.data.value == 'EDITED'
+              && request.resource.data.updatedBy == request.auth.uid)
           || (gecmisGorevliMi()
               && request.resource.data.type in ['STATUS', 'DRIVER_DELAY']
               && request.resource.data.updatedBy == request.auth.uid);
 
-        allow update, delete: if false;
+        allow update: if false;
+        allow delete: if koordinatorMu();
       }
     }
 
@@ -566,17 +632,16 @@ service cloud.firestore {
 
       // Yeni raporun sahibi, giriş yapan hasta mı?
       function raporSahibiMi() {
-        return hastaMi() && request.auth.uid == request.resource.data.patientId;
+        return hastaAdinaMi(request.resource.data.patientId);
       }
 
       // Gerekçeyi yalnızca koordinatör ve raporun sahibi hasta okuyabilir.
-      allow read: if koordinatorMu()
-        || (hastaMi() && resource.data.patientId == request.auth.uid);
+      allow read: if koordinatorMu() || hastaAdinaMi(resource.data.patientId);
 
       // Hasta yalnızca kendi talebi için, izin verilen aşamada rapor oluşturur.
       allow create: if raporSahibiMi()
         && request.resource.data.requestId == requestId
-        && raporTalepBelgesi().data.patientId == request.auth.uid
+        && raporTalepBelgesi().data.patientId == request.resource.data.patientId
         && raporTalepBelgesi().data.status in ['REQUESTED', 'PLANNED', 'ON_THE_WAY']
         && request.resource.data.minutes >= 5
         && request.resource.data.minutes <= 180
@@ -593,7 +658,7 @@ service cloud.firestore {
       // Hasta yeni bir gecikme bildirimi yaptığında raporu güncelleyebilir.
       allow update: if raporSahibiMi()
         && request.resource.data.requestId == requestId
-        && raporTalepBelgesi().data.patientId == request.auth.uid
+        && raporTalepBelgesi().data.patientId == request.resource.data.patientId
         && raporTalepBelgesi().data.status in ['REQUESTED', 'PLANNED', 'ON_THE_WAY']
         && request.resource.data.minutes >= 5
         && request.resource.data.minutes <= 180
@@ -607,7 +672,7 @@ service cloud.firestore {
              'createdAt', 'updatedAt'
            ]);
 
-      allow delete: if false;
+      allow delete: if koordinatorMu();
     }
 
     // Görevli/araç gecikme gerekçeleri: yalnızca koordinatör ve atanmış görevli erişir.
@@ -661,7 +726,7 @@ service cloud.firestore {
                'status', 'createdAt', 'updatedAt'
              ]);
 
-      allow delete: if false;
+      allow delete: if koordinatorMu();
     }
 
     // Uygulama içi bildirimler: ilgili talep tarafları oluşturabilir, hedef kullanıcı okur.
@@ -671,7 +736,8 @@ service cloud.firestore {
       function hedefBanaMi() {
         return girisYapmis() && (
           (resource.data.audience == 'COORDINATOR' && koordinatorMu()) ||
-          (resource.data.audience == 'PATIENT' && resource.data.userId == request.auth.uid) ||
+          (resource.data.audience == 'PATIENT' && (resource.data.userId == request.auth.uid
+            || yakiniMi(resource.data.userId))) ||
           (resource.data.audience == 'DRIVER' && gorevliMi()
             && resource.data.personnelId == gorevliPersonelId())
         );
@@ -687,13 +753,13 @@ service cloud.firestore {
         return girisYapmis()
           && request.resource.data.createdBy == request.auth.uid
           && exists(/databases/$(database)/documents/transportRequests/$(request.resource.data.requestId))
-          && (bildirimTalepBelgesi().data.patientId == request.auth.uid
+          && (hastaAdinaMi(bildirimTalepBelgesi().data.patientId)
               || koordinatorMu()
               || (gorevliMi()
                   && bildirimTalepBelgesi().data.personnelId == gorevliPersonelId()));
       }
 
-      allow read: if hedefBanaMi();
+      allow read: if hedefBanaMi() || koordinatorMu();
 
       allow create: if bildirimOlusturabilirMi();
 
@@ -701,7 +767,7 @@ service cloud.firestore {
       allow update: if hedefBanaMi()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read', 'readAt']);
 
-      allow delete: if false;
+      allow delete: if koordinatorMu();
     }
   }
 }

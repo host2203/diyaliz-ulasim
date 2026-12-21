@@ -12,6 +12,7 @@ import com.pigasor.diyalizulasim.model.OncelikKategorisi
 import com.pigasor.diyalizulasim.model.SlotDurumu
 import com.pigasor.diyalizulasim.model.SlotOnerisi
 import com.pigasor.diyalizulasim.model.TransportRequest
+import com.pigasor.diyalizulasim.model.UserRole
 import com.pigasor.diyalizulasim.security.Guvenlik
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -185,10 +186,20 @@ class TalepFormuViewModel(
                     _durum.update { it.copy(yukleniyor = false, hata = "Oturum bulunamadı.") }
                     return@launch
                 }
+                // Hasta yakını, bağlı hastanın adına talep açar.
+                val hasta = if (kullanici.role == UserRole.RELATIVE) {
+                    authRepository.kullaniciGetir(kullanici.linkedPatientId)
+                } else {
+                    kullanici
+                }
+                if (hasta == null) {
+                    _durum.update { it.copy(yukleniyor = false, hata = "Bağlı hasta bulunamadı.") }
+                    return@launch
+                }
                 val talep = TransportRequest(
-                    patientId = kullanici.uid,
-                    patientName = kullanici.name,
-                    patientPhone = kullanici.phone,
+                    patientId = hasta.uid,
+                    patientName = hasta.name,
+                    patientPhone = hasta.phone,
                     sessionDate = tarih,
                     sessionTime = saat,
                     sessionDurationMinutes = seansSuresiDakika,

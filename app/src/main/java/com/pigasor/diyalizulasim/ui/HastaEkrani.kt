@@ -78,7 +78,7 @@ fun HastaPaneliEkrani(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Hasta Paneli",
+                text = if (durum.yakinModu) "Hasta Yakını" else "Hasta Paneli",
                 style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.weight(1f)
@@ -99,6 +99,14 @@ fun HastaPaneliEkrani(
             text = "Merhaba, ${durum.kullanici?.name ?: "hasta"}",
             style = MaterialTheme.typography.titleMedium
         ) // Karşılama: oturum açan hastanın adını gösterir.
+        if (durum.yakinModu) {
+            Text(
+                text = "Bağlı hasta: ${durum.hastaAdi.ifBlank { "—" }}. " +
+                    "Hastanın tüm işlemlerini onun adına yapabilirsiniz.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } // Yakın modu: hangi hasta adına işlem yapıldığını gösterir.
 
         durum.islemHatasi?.let { islemHatasi ->
             Spacer(Modifier.height(4.dp))
@@ -118,62 +126,70 @@ fun HastaPaneliEkrani(
             Text("Yeni Ulaşım Talebi")
         } // Yeni talep düğmesi: talep formu ekranını açar.
 
-        TextButton(
-            onClick = {
-                davetAcik = true
-                hastaViewModel.davetOlustur()
-            },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Hasta yakını daveti oluştur")
-        } // Davet: yakının bağlanacağı tek kullanımlık kodu üretir.
+        if (!durum.yakinModu) {
+            TextButton(
+                onClick = {
+                    davetAcik = true
+                    hastaViewModel.davetOlustur()
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Hasta yakını daveti oluştur")
+            } // Davet: yakının bağlanacağı tek kullanımlık kodu üretir.
+        } // Davet kodu yalnızca hastanın kendi rızasıyla üretilir.
 
         Spacer(Modifier.height(16.dp))
 
-        when {
-            durum.yukleniyor -> {
-                CircularProgressIndicator(modifier = Modifier.align(Alignment.CenterHorizontally))
-            } // Yükleniyor durumu: veriler gelene kadar ilerleme gösterir.
+        YenilemeKutusu(
+            onYenile = hastaViewModel::yenile,
+            listeVar = !durum.yukleniyor && durum.hata == null && durum.talepler.isNotEmpty(),
+            modifier = Modifier.weight(1f).fillMaxWidth()
+        ) {
+            when {
+                durum.yukleniyor -> {
+                    CircularProgressIndicator(modifier = Modifier.align(Alignment.CenterHorizontally))
+                } // Yükleniyor durumu: veriler gelene kadar ilerleme gösterir.
 
-            hata != null -> {
-                Text(
-                    text = hata,
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodyLarge
-                )
-            } // Hata durumu: kullanıcıya veri yüklenemediğini gösterir.
+                hata != null -> {
+                    Text(
+                        text = hata,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                } // Hata durumu: kullanıcıya veri yüklenemediğini gösterir.
 
-            durum.talepler.isEmpty() -> {
-                Text(
-                    text = "Henüz bir ulaşım talebin yok.",
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.padding(top = 24.dp)
-                )
-            } // Boş durum: hasta henüz talep oluşturmadıysa bilgi verir.
+                durum.talepler.isEmpty() -> {
+                    Text(
+                        text = "Henüz bir ulaşım talebin yok.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.padding(top = 24.dp)
+                    )
+                } // Boş durum: hasta henüz talep oluşturmadıysa bilgi verir.
 
-            else -> {
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(durum.talepler, key = { it.id }) { talep ->
-                        TalepKarti(
-                            talep = talep,
-                            onHazir = {
-                                hastaViewModel.hazirlikGuncelle(
-                                    talep = talep,
-                                    hazirlik = ReadinessStatus.READY
-                                )
-                            },
-                            onGecikme = { gecikmeTalep = talep },
-                            onIptal = { iptalTalep = talep },
-                            onGecmis = { gecmisTalepId = talep.id },
-                            onDuzenle = { duzenleTalep = talep }
-                        )
-                    }
-                } // LazyColumn: talepleri kaydırılabilir kart listesi olarak gösterir.
-            } // Liste durumu: hastanın talepleri varsa kartlar hâlinde listelenir.
-        } // Durum seçimi: yükleniyor, hata, boş veya liste görünümünü belirler.
+                else -> {
+                    LazyColumn(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(durum.talepler, key = { it.id }) { talep ->
+                            TalepKarti(
+                                talep = talep,
+                                onHazir = {
+                                    hastaViewModel.hazirlikGuncelle(
+                                        talep = talep,
+                                        hazirlik = ReadinessStatus.READY
+                                    )
+                                },
+                                onGecikme = { gecikmeTalep = talep },
+                                onIptal = { iptalTalep = talep },
+                                onGecmis = { gecmisTalepId = talep.id },
+                                onDuzenle = { duzenleTalep = talep }
+                            )
+                        }
+                    } // LazyColumn: talepleri kaydırılabilir kart listesi olarak gösterir.
+                } // Liste durumu: hastanın talepleri varsa kartlar hâlinde listelenir.
+            } // Durum seçimi: yükleniyor, hata, boş veya liste görünümünü belirler.
+        } // Aşağı çekince yenilenir.
     } // Hasta paneli düzeni.
 
     if (bildirimAcik) {
@@ -360,7 +376,7 @@ private fun TalepKarti(
                 } // Görevliye mesaj varsa gösterilir.
                 if (talep.etaGorunurMu) {
                     Text(
-                        text = "Tahmini varış: ${talep.etaMinutes} dk • ${talep.etaTarget.etiket}",
+                        text = "Tahmini varış: ${talep.etaMinutes} dk (${Guvenlik.saatGorunen(talep.etaUpdatedAt + talep.etaMinutes * 60_000L)}) • ${talep.etaTarget.etiket}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary
                     ) // Görevli gecikmesinde hasta yalnızca ETA'yı görür.

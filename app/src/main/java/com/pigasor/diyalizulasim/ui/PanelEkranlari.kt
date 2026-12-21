@@ -47,9 +47,14 @@ import java.util.Locale
 
 // Hasta yakınının davet koduyla bağlanıp bağlı hastanın taleplerini izlediği ekran.
 @Composable
-fun YakinEkrani(onCikis: () -> Unit) {
+fun YakinEkrani(onCikis: () -> Unit, onYeniTalep: () -> Unit) {
     val yakinViewModel: YakinViewModel = viewModel()
     val durum by yakinViewModel.durum.collectAsStateWithLifecycle()
+    if (!durum.yukleniyor && durum.hata == null && !durum.kullanici?.linkedPatientId.isNullOrBlank()) {
+        // Bağlı yakın, hasta panelinin tüm kontrollerini hasta adına kullanır.
+        HastaPaneliEkrani(onCikis = onCikis, onYeniTalep = onYeniTalep)
+        return
+    }
     var kod by remember { mutableStateOf("") }
     var gecmisTalepId by remember { mutableStateOf<String?>(null) }
 
@@ -243,7 +248,7 @@ private fun YakinTalepKarti(
             }
             if (talep.etaGorunurMu) {
                 Text(
-                    text = "Tahmini varış: ${talep.etaMinutes} dk • ${talep.etaTarget.etiket}",
+                    text = "Tahmini varış: ${talep.etaMinutes} dk (${Guvenlik.saatGorunen(talep.etaUpdatedAt + talep.etaMinutes * 60_000L)}) • ${talep.etaTarget.etiket}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary
                 )

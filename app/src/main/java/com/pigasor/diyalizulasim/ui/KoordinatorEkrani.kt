@@ -89,6 +89,7 @@ fun KoordinatorPaneliEkrani(onCikis: () -> Unit) {
     var istatistikAcik by remember { mutableStateOf(false) }
     var rolYonetimiAcik by remember { mutableStateOf(false) }
     var gecmisTalepId by remember { mutableStateOf<String?>(null) }
+    var silinecekTalep by remember { mutableStateOf<TransportRequest?>(null) }
     var filtre by rememberSaveable { mutableStateOf(TalepFiltresi.TUMU) }
     val hata = durum.hata
     val gorunenTalepler = durum.talepler.filter { KoordinatorFiltresi.uyarMi(it, filtre) }
@@ -171,56 +172,63 @@ fun KoordinatorPaneliEkrani(onCikis: () -> Unit) {
 
         Spacer(Modifier.height(12.dp))
 
-        when {
-            durum.yukleniyor -> {
-                CircularProgressIndicator(modifier = Modifier.align(Alignment.CenterHorizontally))
-            } // Yükleniyor durumu.
+        YenilemeKutusu(
+            onYenile = koordinatorViewModel::yenile,
+            listeVar = !durum.yukleniyor && durum.hata == null && durum.talepler.isNotEmpty(),
+            modifier = Modifier.weight(1f).fillMaxWidth()
+        ) {
+            when {
+                durum.yukleniyor -> {
+                    CircularProgressIndicator(modifier = Modifier.align(Alignment.CenterHorizontally))
+                } // Yükleniyor durumu.
 
-            hata != null -> {
-                Text(
-                    text = hata,
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodyLarge
-                )
-            } // Rol/oturum hatası.
+                hata != null -> {
+                    Text(
+                        text = hata,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                } // Rol/oturum hatası.
 
-            durum.talepler.isEmpty() -> {
-                Text(
-                    text = "Henüz ulaşım talebi yok. Hastaların oluşturduğu talepler burada görünecek.",
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.padding(top = 24.dp)
-                )
-            } // Boş durum.
+                durum.talepler.isEmpty() -> {
+                    Text(
+                        text = "Henüz ulaşım talebi yok. Hastaların oluşturduğu talepler burada görünecek.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.padding(top = 24.dp)
+                    )
+                } // Boş durum.
 
-            else -> {
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (gorunenTalepler.isEmpty()) {
-                        item {
-                            Text(
-                                text = "Bu filtrede talep yok.",
-                                style = MaterialTheme.typography.bodyLarge,
-                                modifier = Modifier.padding(top = 16.dp)
+                else -> {
+                    LazyColumn(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (gorunenTalepler.isEmpty()) {
+                            item {
+                                Text(
+                                    text = "Bu filtrede talep yok.",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    modifier = Modifier.padding(top = 16.dp)
+                                )
+                            }
+                        } // Filtre boşsa bilgi verilir.
+                        items(gorunenTalepler, key = { it.id }) { talep ->
+                            KoordinatorTalepKarti(
+                                talep = talep,
+                                gecikmeRaporu = durum.gecikmeRaporlari[talep.id],
+                                gorevliGecikmeRaporu = durum.gorevliGecikmeRaporlari[talep.id],
+                                onAtama = { atamaTalep = talep },
+                                onGecikmeOnayla = { onayTalep = talep },
+                                onReturnPlaniOnayla = { returnTalep = talep },
+                                onOncelikDogrula = { oncelikTalep = talep },
+                                onGecmis = { gecmisTalepId = talep.id },
+                                onSil = { silinecekTalep = talep }
                             )
                         }
-                    } // Filtre boşsa bilgi verilir.
-                    items(gorunenTalepler, key = { it.id }) { talep ->
-                        KoordinatorTalepKarti(
-                            talep = talep,
-                            gecikmeRaporu = durum.gecikmeRaporlari[talep.id],
-                            gorevliGecikmeRaporu = durum.gorevliGecikmeRaporlari[talep.id],
-                            onAtama = { atamaTalep = talep },
-                            onGecikmeOnayla = { onayTalep = talep },
-                            onReturnPlaniOnayla = { returnTalep = talep },
-                            onOncelikDogrula = { oncelikTalep = talep },
-                            onGecmis = { gecmisTalepId = talep.id }
-                        )
-                    }
-                } // LazyColumn: tüm talepleri gerçek zamanlı kart listesi olarak gösterir.
-            } // Liste durumu.
-        } // Durum seçimi.
+                    } // LazyColumn: tüm talepleri gerçek zamanlı kart listesi olarak gösterir.
+                } // Liste durumu.
+            } // Durum seçimi.
+        } // Aşağı çekince yenilenir.
     } // Ana düzen.
 
     val secilenTalep = atamaTalep
@@ -243,7 +251,8 @@ fun KoordinatorPaneliEkrani(onCikis: () -> Unit) {
         BildirimDiyalogu(
             bildirimler = durum.bildirimler,
             onOkunduIsaretle = { koordinatorViewModel.bildirimleriOkunduIsaretle() },
-            onKapat = { bildirimAcik = false }
+            onKapat = { bildirimAcik = false },
+            onSil = koordinatorViewModel::bildirimSil
         )
     } // Bildirim merkezi.
 
@@ -306,6 +315,8 @@ fun KoordinatorPaneliEkrani(onCikis: () -> Unit) {
             onPersonelKaydet = { personel ->
                 koordinatorViewModel.personelKaydet(personel)
             },
+            onAracSil = koordinatorViewModel::aracSil,
+            onPersonelSil = koordinatorViewModel::personelSil,
             onKapat = { aracYonetimAcik = false }
         )
     } // Araç/personel yönetim diyaloğu.
@@ -318,6 +329,7 @@ fun KoordinatorPaneliEkrani(onCikis: () -> Unit) {
             yukleniyor = durum.islemYukleniyor,
             hata = durum.islemHatasi,
             onKaydet = koordinatorViewModel::rolDegistir,
+            onSil = koordinatorViewModel::kullaniciSil,
             onKapat = { rolYonetimiAcik = false }
         )
     } // Kullanıcı rol yönetimi diyaloğu.
@@ -329,6 +341,18 @@ fun KoordinatorPaneliEkrani(onCikis: () -> Unit) {
     gecmisTalepId?.let { talepId ->
         TalepGecmisiDiyalogu(talepId = talepId, onKapat = { gecmisTalepId = null })
     } // Durum geçmişi: denetim izini koordinatöre gösterir.
+
+    silinecekTalep?.let { talep ->
+        SilmeOnayDiyalogu(
+            neSilinecek = "${talep.patientName} • ${Guvenlik.tarihIsoDanTurkce(talep.sessionDate)} " +
+                "${talep.sessionTime} talebi (geçmişi ve bildirimleriyle)",
+            onOnayla = {
+                koordinatorViewModel.talepSil(talep)
+                silinecekTalep = null
+            },
+            onVazgec = { silinecekTalep = null }
+        )
+    } // Talep silme onayı.
 } // KoordinatorPaneliEkrani: koordinatörün talepleri ve merkez kapasitelerini yönettiği ekran.
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -341,7 +365,8 @@ private fun KoordinatorTalepKarti(
     onGecikmeOnayla: () -> Unit,
     onReturnPlaniOnayla: () -> Unit,
     onOncelikDogrula: () -> Unit,
-    onGecmis: () -> Unit
+    onGecmis: () -> Unit,
+    onSil: () -> Unit
 ) {
     val seansZamani = Guvenlik.seansZamani(talep.sessionDate, talep.sessionTime)
     val kalan = seansZamani?.let { it - System.currentTimeMillis() }
@@ -534,7 +559,7 @@ private fun KoordinatorTalepKarti(
             if (talep.etaGorunurMu) {
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "Tahmini varış: ${talep.etaMinutes} dk • ${talep.etaTarget.etiket}",
+                    text = "Tahmini varış: ${talep.etaMinutes} dk (${Guvenlik.saatGorunen(talep.etaUpdatedAt + talep.etaMinutes * 60_000L)}) • ${talep.etaTarget.etiket}",
                     color = MaterialTheme.colorScheme.primary,
                     style = MaterialTheme.typography.bodySmall
                 ) // OSRM tabanlı gerçek rota süresi; varsa görevli gecikmesi dahil.
@@ -620,6 +645,9 @@ private fun KoordinatorTalepKarti(
                 TextButton(onClick = onGecmis) {
                     Text("Durum geçmişi")
                 } // Talep yaşam döngüsündeki tüm olayları gösterir.
+                TextButton(onClick = onSil) {
+                    Text("Sil", color = MaterialTheme.colorScheme.error)
+                } // Talebi geçmişi ve bildirimleriyle birlikte kalıcı siler.
                 // Durum adımlarını koordinatör değil, atanan görevli günceller.
             } // Eylem düğmeleri.
         } // Kart içeriği.
@@ -1228,10 +1256,30 @@ private fun AracPersonelYonetimDiyalogu(
     yukleniyor: Boolean,
     onAracKaydet: (Vehicle) -> Unit,
     onPersonelKaydet: (Personnel) -> Unit,
+    onAracSil: (Vehicle) -> Unit,
+    onPersonelSil: (Personnel) -> Unit,
     onKapat: () -> Unit
 ) {
     var aracForm by remember { mutableStateOf<Vehicle?>(null) }
     var personelForm by remember { mutableStateOf<Personnel?>(null) }
+    var silinecekArac by remember { mutableStateOf<Vehicle?>(null) }
+    var silinecekPersonel by remember { mutableStateOf<Personnel?>(null) }
+    silinecekArac?.let { arac ->
+        SilmeOnayDiyalogu(
+            neSilinecek = "${arac.name} aracı",
+            onOnayla = { onAracSil(arac); silinecekArac = null },
+            onVazgec = { silinecekArac = null }
+        )
+        return
+    } // Araç silme onayı.
+    silinecekPersonel?.let { personel ->
+        SilmeOnayDiyalogu(
+            neSilinecek = "${personel.name} personel kaydı",
+            onOnayla = { onPersonelSil(personel); silinecekPersonel = null },
+            onVazgec = { silinecekPersonel = null }
+        )
+        return
+    } // Personel silme onayı.
 
     val secilenArac = aracForm
     if (secilenArac != null) {
@@ -1302,6 +1350,9 @@ private fun AracPersonelYonetimDiyalogu(
                             TextButton(onClick = { aracForm = arac }) {
                                 Text("Düzenle")
                             }
+                            TextButton(onClick = { silinecekArac = arac }, enabled = !yukleniyor) {
+                                Text("Sil", color = MaterialTheme.colorScheme.error)
+                            }
                         }
                     }
                 }
@@ -1338,6 +1389,9 @@ private fun AracPersonelYonetimDiyalogu(
                             )
                             TextButton(onClick = { personelForm = personel }) {
                                 Text("Düzenle")
+                            }
+                            TextButton(onClick = { silinecekPersonel = personel }, enabled = !yukleniyor) {
+                                Text("Sil", color = MaterialTheme.colorScheme.error)
                             }
                         }
                     }
@@ -1454,7 +1508,6 @@ private fun PersonelFormDiyalogu(
 ) {
     var ad by remember(personel.id) { mutableStateOf(personel.name) }
     var telefon by remember(personel.id) { mutableStateOf(personel.phone) }
-    var driverUid by remember(personel.id) { mutableStateOf(personel.driverUid) }
     var aktif by remember(personel.id) { mutableStateOf(personel.active) }
 
     AlertDialog(
@@ -1483,15 +1536,6 @@ private fun PersonelFormDiyalogu(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                     modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = driverUid,
-                    onValueChange = { driverUid = it.trim().take(128) },
-                    label = { Text("Görevli hesabının UID'si (isteğe bağlı)") },
-                    supportingText = { Text("Görevli giriş hesabıyla eşleştirmek için kullanılır.") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
                 AyarAnahtariSatiri(
                     etiket = "Aktif",
                     secili = aktif,
@@ -1506,7 +1550,6 @@ private fun PersonelFormDiyalogu(
                         personel.copy(
                             name = ad.trim(),
                             phone = telefon.trim(),
-                            driverUid = driverUid.trim(),
                             active = aktif
                         )
                     )

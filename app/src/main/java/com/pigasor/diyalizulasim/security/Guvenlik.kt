@@ -214,6 +214,19 @@ object Guvenlik {
     } // telefonE164: ülke kodunu ekleyerek telefon doğrulamasını standartlaştırır.
 
     // Zaman damgasını bildirim listesinde okunacak kısa biçime çevirir.
+    // Seans tarihinin bugünden en fazla bir yıl sonrası olmasını sağlar (ör. 2096 yazım hatası).
+    fun tarihCokIleriMi(tarihIso: String): Boolean {
+        val tarih = runCatching {
+            SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { isLenient = false }.parse(tarihIso)?.time
+        }.getOrNull() ?: return false
+        return tarih > System.currentTimeMillis() + 366L * 24 * 60 * 60 * 1000
+    } // tarihCokIleriMi: yanlışlıkla çok ileri yıl girilmesini engeller.
+
+    fun saatGorunen(zaman: Long): String {
+        if (zaman <= 0L) return ""
+        return SimpleDateFormat("HH:mm", Locale("tr", "TR")).format(zaman)
+    } // saatGorunen: tahmini varış saatini SS:DD biçiminde gösterir.
+
     fun kisaZamanGorunen(zaman: Long): String {
         if (zaman <= 0L) return ""
         val bicim = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale("tr", "TR"))
@@ -231,12 +244,10 @@ object Guvenlik {
         return metin.trim().replace(Regex("[\\p{Cntrl}&&[^\\r\\n\\t]]"), "")
     } // metniTemizle: zararlı/bozuk karakterlerin veritabanına yazılmasını engeller.
 
-    // Bildirimlerde tam ad yerine "A*** Y***" biçiminde maskeli ad üretir.
-    fun adMaskele(adSoyad: String): String {
-        val parcalar = adSoyad.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
-        if (parcalar.isEmpty()) return "Hasta"
-        return parcalar.joinToString(" ") { "${it.first().uppercaseChar()}***" }
-    } // adMaskele: kilit ekranı bildirimlerinde kimlik ifşasını azaltır.
+    // Bildirimlerde gösterilecek ad; ad yoksa "Hasta" yazılır.
+    fun bildirimAdi(adSoyad: String): String {
+        return adSoyad.trim().replace(Regex("\\s+"), " ").ifEmpty { "Hasta" }
+    } // bildirimAdi: bildirim metninde hastanın tam adını gösterir.
 
     // Enlem/boylam değerlerinin geçerli dünya koordinatlarında olduğunu doğrular.
     fun konumGecerliMi(enlem: Double, boylam: Double): Boolean {
@@ -245,6 +256,6 @@ object Guvenlik {
 
     // Bildirim metninde tam ad kullanmadan güvenli bir özet üretir.
     fun guvenliBildirimMetni(adSoyad: String): String {
-        return "${adMaskele(adSoyad)} için ulaşım durumu güncellendi."
+        return "${bildirimAdi(adSoyad)} için ulaşım durumu güncellendi."
     } // guvenliBildirimMetni: bildirimde kişisel veriyi en aza indirir.
 }

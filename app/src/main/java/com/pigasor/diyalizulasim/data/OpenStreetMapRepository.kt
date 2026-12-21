@@ -116,7 +116,7 @@ class OpenStreetMapRepository {
         } // konumAra: haritayı seçilen il/ilçe merkezinde açmak için kullanılır.
 
     // Haritada seçilen koordinatı okunabilir adrese çevirir.
-    suspend fun adresTersineCevir(enlem: Double, boylam: Double): Result<String> =
+    suspend fun adresTersineCevir(enlem: Double, boylam: Double): Result<TersAdres> =
         withContext(Dispatchers.IO) {
             if (enlem !in -90.0..90.0 || boylam !in -180.0..180.0) {
                 return@withContext Result.failure(Exception("Koordinat geçersiz."))
@@ -143,11 +143,24 @@ class OpenStreetMapRepository {
                         Exception("Adres çevrilemedi (HTTP $kod).")
                     )
                 }
-                val adres = JSONObject(yanit).optString("display_name", "").trim()
+                val json = JSONObject(yanit)
+                val adres = json.optString("display_name", "").trim()
+                val parca = json.optJSONObject("address")
+                fun al(vararg anahtarlar: String) = anahtarlar
+                    .mapNotNull { parca?.optString(it)?.trim()?.takeIf { d -> d.isNotEmpty() } }
                 if (adres.isBlank()) {
                     Result.failure(Exception("Bu noktada adres bulunamadı."))
                 } else {
-                    Result.success(adres)
+                    Result.success(
+                        TersAdres(
+                            adres = adres,
+                            ilAdaylari = al("province", "state", "city"),
+                            ilceAdaylari = al(
+                                "town", "county", "city_district", "district",
+                                "municipality", "suburb", "city"
+                            )
+                        )
+                    )
                 }
             } catch (e: Exception) {
                 Result.failure(Exception("Adres çevrilemedi. İnterneti kontrol edin."))
@@ -156,3 +169,10 @@ class OpenStreetMapRepository {
             }
         } // adresTersineCevir: harita seçimini Nominatim üzerinden adrese çevirir.
 }
+
+// Ters geocoding sonucu: okunur adres ve formdaki il/ilçe menüsüyle eşleştirilecek adaylar.
+data class TersAdres(
+    val adres: String,
+    val ilAdaylari: List<String>,
+    val ilceAdaylari: List<String>
+) // TersAdres: haritadan seçilen noktanın il/ilçesini otomatik doldurmak için kullanılır.

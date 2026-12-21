@@ -149,6 +149,7 @@ private fun HistoryEvent.gosterimDegeri(): String {
     return when (value) {
         "RETURN_STARTED" -> "Dönüş yolculuğu başladı"
         "DELAY_APPROVED" -> "Gecikme onaylandı"
+        "EDITED" -> "Talep düzenlendi"
         else -> value
     }
 }

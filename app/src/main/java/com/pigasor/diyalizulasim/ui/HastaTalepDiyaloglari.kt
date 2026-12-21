@@ -163,6 +163,7 @@ fun TalepDuzenleDiyalogu(
             il = "",
             ilce = "",
             ilIlceyeOdaklan = false,
+            baslangicSecili = enlem != 0.0 || boylam != 0.0,
             onAdresSec = { secilen, e, b ->
                 adres = secilen
                 enlem = e

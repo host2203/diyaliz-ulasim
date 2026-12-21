@@ -1,5 +1,6 @@
 package com.pigasor.diyalizulasim.ui
 
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -112,58 +113,64 @@ fun GorevliPaneliEkrani(onCikis: () -> Unit) {
 
         Spacer(Modifier.height(12.dp))
 
-        when {
-            durum.yukleniyor -> {
-                CircularProgressIndicator(modifier = Modifier.align(Alignment.CenterHorizontally))
-            } // Yükleniyor durumu.
+        YenilemeKutusu(
+            onYenile = gorevliViewModel::yenile,
+            listeVar = !durum.yukleniyor && durum.hata == null && durum.talepler.isNotEmpty(),
+            modifier = Modifier.weight(1f).fillMaxWidth()
+        ) {
+            when {
+                durum.yukleniyor -> {
+                    CircularProgressIndicator(modifier = Modifier.align(Alignment.CenterHorizontally))
+                } // Yükleniyor durumu.
 
-            hata != null -> {
-                Text(
-                    text = hata,
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodyLarge
-                )
-            } // Rol/oturum hatası.
+                hata != null -> {
+                    Text(
+                        text = hata,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                } // Rol/oturum hatası.
 
-            durum.talepler.isEmpty() -> {
-                Text(
-                    text = "Aktif işiniz yok.",
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.padding(top = 24.dp)
-                )
-            } // Boş durum.
+                durum.talepler.isEmpty() -> {
+                    Text(
+                        text = "Aktif işiniz yok.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.padding(top = 24.dp)
+                    )
+                } // Boş durum.
 
-            else -> {
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    item(key = "rota") {
-                        GunlukRotaKarti(durum.talepler)
-                    } // Bugünkü rota özeti listenin en üstünde.
-                    items(durum.talepler, key = { it.id }) { talep ->
-                        GorevliTalepKarti(
-                            talep = talep,
-                            islemYukleniyor = durum.islemYukleniyor,
-                            onGecikmeBildir = { gecikmeBildirTalep = talep },
-                            onGecmis = { gecmisTalepId = talep.id },
-                            onDonuseBasla = { gorevliViewModel.donuseBasla(talep) },
-                            onIlerlet = {
-                                val sonraki = talep.status.sonrakiDurum()
-                                if (sonraki == TransportStatus.PICKED_UP &&
-                                    (talep.readiness == ReadinessStatus.DELAYED ||
-                                        talep.readiness == ReadinessStatus.NOT_SET)
-                                ) {
-                                    onayTalep = talep
-                                } else {
-                                    gorevliViewModel.durumIlerlet(talep)
+                else -> {
+                    LazyColumn(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        item(key = "rota") {
+                            GunlukRotaKarti(durum.talepler)
+                        } // Bugünkü rota özeti listenin en üstünde.
+                        items(durum.talepler, key = { it.id }) { talep ->
+                            GorevliTalepKarti(
+                                talep = talep,
+                                islemYukleniyor = durum.islemYukleniyor,
+                                onGecikmeBildir = { gecikmeBildirTalep = talep },
+                                onGecmis = { gecmisTalepId = talep.id },
+                                onDonuseBasla = { gorevliViewModel.donuseBasla(talep) },
+                                onIlerlet = {
+                                    val sonraki = talep.status.sonrakiDurum()
+                                    if (sonraki == TransportStatus.PICKED_UP &&
+                                        (talep.readiness == ReadinessStatus.DELAYED ||
+                                            talep.readiness == ReadinessStatus.NOT_SET)
+                                    ) {
+                                        onayTalep = talep
+                                    } else {
+                                        gorevliViewModel.durumIlerlet(talep)
+                                    }
                                 }
-                            }
-                        )
-                    }
-                } // LazyColumn: görevlinin atanmış işlerini listeler.
-            } // Liste durumu.
-        } // Durum seçimi.
+                            )
+                        }
+                    } // LazyColumn: görevlinin atanmış işlerini listeler.
+                } // Liste durumu.
+            } // Durum seçimi.
+        } // Aşağı çekince yenilenir.
     } // Ana düzen.
 
     onayTalep?.let { talep ->
@@ -251,9 +258,10 @@ private fun GorevliTalepKarti(
                 fontWeight = FontWeight.SemiBold
             ) // Hasta adı.
             Text(
-                text = "${Guvenlik.tarihIsoDanTurkce(talep.sessionDate)} • ${talep.sessionTime}",
-                style = MaterialTheme.typography.bodySmall
-            ) // Seans tarihi ve saati.
+                text = "Seans: ${Guvenlik.tarihIsoDanTurkce(talep.sessionDate)} • ${talep.sessionTime}",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold
+            ) // Seans tarihi ve saati; aynı hastanın birden çok işi karışmasın diye belirgin.
             Text(
                 text = talep.centerName,
                 style = MaterialTheme.typography.bodySmall
@@ -371,7 +379,7 @@ private fun GorevliTalepKarti(
             if (talep.etaGorunurMu) {
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "Tahmini varış: ${talep.etaMinutes} dk • ${talep.etaTarget.etiket}",
+                    text = "Tahmini varış: ${talep.etaMinutes} dk (${Guvenlik.saatGorunen(talep.etaUpdatedAt + talep.etaMinutes * 60_000L)}) • ${talep.etaTarget.etiket}",
                     color = MaterialTheme.colorScheme.primary,
                     style = MaterialTheme.typography.bodySmall
                 ) // OSRM'den gelen gerçek rota süresi; görevli de görür.
@@ -426,14 +434,23 @@ private fun GorevliTalepKarti(
                         Text(if (merkezeMi) "Merkeze yol tarifi" else "Eve yol tarifi")
                     } // Harita uygulamasında güncel hedefi açar.
                 } // Biten/iptal işte yol tarifi gösterilmez.
-                if (talep.patientPhone.isNotBlank() &&
-                    talep.status != TransportStatus.DROPPED_HOME &&
+                if (talep.status != TransportStatus.DROPPED_HOME &&
                     talep.status != TransportStatus.CANCELLED
                 ) {
-                    OutlinedButton(onClick = { telefonuAra(context, talep.patientPhone) }) {
+                    OutlinedButton(onClick = {
+                        if (talep.patientPhone.isNotBlank()) {
+                            telefonuAra(context, talep.patientPhone)
+                        } else {
+                            Toast.makeText(
+                                context,
+                                "Hastanın profilinde telefon numarası yok.",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }) {
                         Text("Hastayı ara")
                     } // Telefon uygulamasını hastanın profil numarasıyla açar.
-                } // Hasta profilinde telefon varsa gösterilir.
+                } // Aktif işte her zaman gösterilir; numara yoksa kullanıcı bilgilendirilir.
                 if (talep.companionRequired && talep.companionPhone.isNotBlank()) {
                     OutlinedButton(onClick = { telefonuAra(context, talep.companionPhone) }) {
                         Text("Refakatçiyi ara")

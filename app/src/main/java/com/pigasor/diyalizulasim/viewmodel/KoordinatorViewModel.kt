@@ -71,6 +71,9 @@ class KoordinatorViewModel @JvmOverloads constructor(
         yukle()
     } // init: panel açıldığında koordinatörü, araçları ve talepleri yükler.
 
+    // Aşağı çekerek yenilemede veriyi ve canlı dinleyicileri yeniden kurar.
+    fun yenile() = yukle()
+
     // Koordinatör profilini, araç listesini ve tüm talepleri canlı olarak yükler.
     private fun yukle() {
         viewModelScope.launch {
@@ -362,6 +365,30 @@ class KoordinatorViewModel @JvmOverloads constructor(
             )
         }
     } // rolDegistir: başarılı kayıttan sonra listeyi yeniler.
+
+    // Silme işlemlerini ortak yükleniyor/hata akışıyla çalıştırır; ardından listeleri tazeler.
+    private fun silmeCalistir(islem: suspend () -> Result<Unit>) {
+        if (_durum.value.islemYukleniyor) return
+        _durum.update { it.copy(islemYukleniyor = true, islemHatasi = null) }
+        viewModelScope.launch {
+            val sonuc = islem()
+            yonetimListeleriniYenile()
+            val kullanicilar = authRepository.tumKullanicilar().getOrNull() ?: _durum.value.kullanicilar
+            _durum.update {
+                it.copy(
+                    islemYukleniyor = false,
+                    islemHatasi = sonuc.exceptionOrNull()?.message,
+                    kullanicilar = kullanicilar
+                )
+            }
+        }
+    } // silmeCalistir: talep listesi canlı dinleyiciyle zaten güncellenir.
+
+    fun talepSil(talep: TransportRequest) = silmeCalistir { transportRepository.talepSil(talep.id) }
+    fun aracSil(arac: Vehicle) = silmeCalistir { transportRepository.aracSil(arac.id) }
+    fun personelSil(personel: Personnel) = silmeCalistir { transportRepository.personelSil(personel) }
+    fun kullaniciSil(kullanici: AppUser) = silmeCalistir { transportRepository.kullaniciSil(kullanici) }
+    fun bildirimSil(bildirimId: String) = silmeCalistir { transportRepository.bildirimSil(bildirimId) }
 
     // Atama ve yönetim listelerini tüm kayıtlarla birlikte yeniler.
     private suspend fun yonetimListeleriniYenile() {

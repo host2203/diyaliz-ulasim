@@ -333,8 +333,8 @@ test('Koordinator gecikme raporunu okur', async () => {
 test('Gorevli gecikme raporunu okuyamaz', async () => {
   await assertFails(getDoc(doc(gorevli(), 'delayReports/r2')));
 });
-test('Yakin gecikme raporunu okuyamaz', async () => {
-  await assertFails(getDoc(doc(yakin(), 'delayReports/r2')));
+test('Bagli yakin hastanin gecikme raporunu okur', async () => {
+  await assertSucceeds(getDoc(doc(yakin(), 'delayReports/r2')));
 });
 test('Hasta baska hastanin gecikme raporunu okuyamaz', async () => {
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
@@ -811,6 +811,22 @@ test('Hasta talebini iptal ederken sayaci bir azaltir', async () => {
   b.update(doc(db, 'transportRequests/i1'), IPTAL);
   await assertSucceeds(b.commit());
 });
+test('Koordinator aktif talebi silerken sayaci bir azaltir', async () => {
+  await slotSeed(slot({ booked: 2 }));
+  await bagliTalepSeed('i1', {});
+  const db = koordinator();
+  const b = writeBatch(db);
+  b.update(doc(db, 'slotAvailability/s1'), { booked: 1, updatedAt: 2, lastRequestId: 'i1' });
+  b.delete(doc(db, 'transportRequests/i1'));
+  await assertSucceeds(b.commit());
+});
+test('Talep silinmeden sayac silme gerekcesiyle azaltilamaz', async () => {
+  await slotSeed(slot({ booked: 2 }));
+  await bagliTalepSeed('i1', {});
+  await assertFails(updateDoc(doc(koordinator(), 'slotAvailability/s1'), {
+    booked: 1, updatedAt: 2, lastRequestId: 'i1',
+  }));
+});
 test('Hasta iptal etmeden sayaci azaltamaz', async () => {
   await slotSeed(slot({ booked: 2 }));
   await bagliTalepSeed('i1', {});
@@ -1038,6 +1054,84 @@ test('Yakin daveti kullanildi olarak isaretler', async () => {
   await assertSucceeds(updateDoc(doc(yakin(), 'relativeInvites/ABCD23EFGH45'), {
     usedBy: 'R', usedAt: 2, active: false,
   }));
+});
+
+// --- Yakın hasta adına işlem, koordinatör silme, gecikme akışları ---
+test('Bagli yakin hasta adina talep olusturur', async () => {
+  await assertSucceeds(setDoc(doc(yakin(), 'transportRequests/ry1'), talep('ry1', {
+    createdBy: 'R',
+  })));
+});
+test('Bagsiz yakin baskasi adina talep olusturamaz', async () => {
+  await assertFails(setDoc(doc(yakin2(), 'transportRequests/ry2'), talep('ry2', {
+    createdBy: 'R2',
+  })));
+});
+test('Bagli yakin hastanin talebini iptal eder', async () => {
+  await assertSucceeds(updateDoc(doc(yakin(), 'transportRequests/r1'), {
+    status: 'CANCELLED', cancelledBy: 'R', cancelReason: 'Yakin iptal', cancelledAt: 2, updatedAt: 2,
+  }));
+});
+test('Bagli yakin hasta profilini okur', async () => {
+  await assertSucceeds(getDoc(doc(yakin(), 'users/P')));
+});
+test('Bagli yakin duzenleme gecmisi yazar', async () => {
+  await assertSucceeds(setDoc(doc(yakin(), 'transportRequests/r1/history/hy1'), {
+    type: 'NOTE', value: 'EDITED', note: 'Talep duzenlendi: not',
+    updatedBy: 'R', updatedByName: 'Test Yakin', timestamp: 2,
+  }));
+});
+test('Yolda gecikme isi Planlandi adimina geri alir', async () => {
+  await assertSucceeds(updateDoc(doc(hasta(), 'transportRequests/r2'), {
+    status: 'PLANNED', readiness: 'DELAYED', delayMinutes: 15, readinessUpdatedAt: 2,
+    delayOverride: false, delayRescheduled: false, delayPreviousSessionDate: '',
+    delayPreviousSessionTime: '', delayPreviousPickupTime: '', delayDriverMessage: '', updatedAt: 2,
+  }));
+});
+test('Hasta gecikme olmadan durumu geri alamaz', async () => {
+  await assertFails(updateDoc(doc(hasta(), 'transportRequests/r2'), {
+    status: 'PLANNED', readiness: 'READY', delayMinutes: 0, readinessUpdatedAt: 2,
+    delayOverride: false, delayPreviousSessionDate: '', delayPreviousSessionTime: '',
+    delayPreviousPickupTime: '', updatedAt: 2,
+  }));
+});
+test('Gorevli gecikmesi seans saatini kaydirir', async () => {
+  await assertSucceeds(updateDoc(doc(gorevli(), 'transportRequests/r1'), {
+    driverDelayMinutes: 15, driverDelayStatus: 'INFO', driverDelayTarget: 'HOME',
+    driverDelayUpdatedAt: 2, etaMinutes: 15, etaTarget: 'HOME', etaUpdatedAt: 2, updatedAt: 2,
+    sessionTime: '09:45', plannedPickupTime: '09:15',
+  }));
+});
+test('Gorevli donuste gecikince donus saati ileri alinir', async () => {
+  await assertSucceeds(updateDoc(doc(gorevli(), 'transportRequests/r8'), {
+    driverDelayMinutes: 10, driverDelayStatus: 'INFO', driverDelayTarget: 'HOME',
+    driverDelayUpdatedAt: 2, etaMinutes: 10, etaTarget: 'HOME', etaUpdatedAt: 2, updatedAt: 2,
+    returnPlannedAt: 900000 + 600000,
+  }));
+});
+test('Gorevli donus saatini geri alamaz', async () => {
+  await assertFails(updateDoc(doc(gorevli(), 'transportRequests/r8'), {
+    driverDelayMinutes: 10, driverDelayStatus: 'INFO', driverDelayTarget: 'HOME',
+    driverDelayUpdatedAt: 2, etaMinutes: 10, etaTarget: 'HOME', etaUpdatedAt: 2, updatedAt: 2,
+    returnPlannedAt: 1000,
+  }));
+});
+test('Koordinator talebi siler', async () => {
+  await assertSucceeds(deleteDoc(doc(koordinator(), 'transportRequests/r1')));
+});
+test('Hasta talebini silemez', async () => {
+  await assertFails(deleteDoc(doc(hasta(), 'transportRequests/r1')));
+});
+test('Koordinator kullanici, personel ve bildirim siler', async () => {
+  await assertSucceeds(deleteDoc(doc(koordinator(), 'users/U')));
+  await assertSucceeds(deleteDoc(doc(koordinator(), 'personnel/p2')));
+  await assertSucceeds(deleteDoc(doc(koordinator(), 'notifications/n1')));
+});
+test('Koordinator kendi profilini silemez', async () => {
+  await assertFails(deleteDoc(doc(koordinator(), 'users/C')));
+});
+test('Hasta bildirim silemez', async () => {
+  await assertFails(deleteDoc(doc(hasta(), 'notifications/n1')));
 });
 
 async function main() {

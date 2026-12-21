@@ -38,9 +38,22 @@ fun RolYonetimiDiyalogu(
     yukleniyor: Boolean,
     hata: String?,
     onKaydet: (AppUser, UserRole, String) -> Unit,
+    onSil: (AppUser) -> Unit,
     onKapat: () -> Unit
 ) {
     var acikUid by remember { mutableStateOf<String?>(null) }
+    var silinecek by remember { mutableStateOf<AppUser?>(null) }
+    silinecek?.let { k ->
+        SilmeOnayDiyalogu(
+            neSilinecek = "${k.name.ifBlank { "Kullanıcı" }} profili",
+            onOnayla = {
+                onSil(k)
+                silinecek = null
+                acikUid = null
+            },
+            onVazgec = { silinecek = null }
+        )
+    } // Kullanıcı silme onayı.
     AlertDialog(
         onDismissRequest = onKapat,
         title = { Text("Kullanıcılar ve roller") },
@@ -66,7 +79,8 @@ fun RolYonetimiDiyalogu(
                             acik = acikUid == kullanici.uid,
                             yukleniyor = yukleniyor,
                             onDokun = { acikUid = if (acikUid == kullanici.uid) null else kullanici.uid },
-                            onKaydet = { rol, personelId -> onKaydet(kullanici, rol, personelId) }
+                            onKaydet = { rol, personelId -> onKaydet(kullanici, rol, personelId) },
+                            onSil = { silinecek = kullanici }
                         )
                         HorizontalDivider()
                     }
@@ -88,7 +102,8 @@ private fun KullaniciSatiri(
     acik: Boolean,
     yukleniyor: Boolean,
     onDokun: () -> Unit,
-    onKaydet: (UserRole, String) -> Unit
+    onKaydet: (UserRole, String) -> Unit,
+    onSil: () -> Unit
 ) {
     var rol by remember(kullanici.uid, kullanici.role) { mutableStateOf(kullanici.role) }
     var personelId by remember(kullanici.uid, kullanici.personnelId) { mutableStateOf(kullanici.personnelId) }
@@ -145,6 +160,9 @@ private fun KullaniciSatiri(
             ) {
                 Text(if (yukleniyor) "Kaydediliyor..." else "Kaydet")
             }
+            TextButton(onClick = onSil, enabled = !yukleniyor) {
+                Text("Kullanıcıyı sil", color = MaterialTheme.colorScheme.error)
+            } // Profili siler; kişi yeniden girerse yeni hasta profili oluşur.
         }
     }
 } // KullaniciSatiri: kendi satırında düzenleme kapalıdır (koordinatör kendini kilitlemesin).

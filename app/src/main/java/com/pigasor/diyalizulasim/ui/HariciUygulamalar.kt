@@ -11,11 +11,12 @@ fun telefonuAra(context: Context, numara: String) {
     harichiAc(context, Intent(Intent.ACTION_DIAL, Uri.parse("tel:${numara.filter { it.isDigit() || it == '+' }}")))
 } // telefonuAra: kullanıcı aramayı telefon uygulamasında kendisi başlatır.
 
-// Cihazdaki harita uygulamasında hedefi açar; koordinat yoksa adresle arar.
+// Harita uygulamasında hedefe doğrudan yol tarifi menüsünü açar; koordinat yoksa adresle arar.
 fun yolTarifiAc(context: Context, lat: Double, lng: Double, adres: String) {
-    val sorgu = if (lat != 0.0 || lng != 0.0) "$lat,$lng" else Uri.encode(adres)
-    harichiAc(context, Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=$sorgu")))
-} // yolTarifiAc: Google Maps veya başka bir harita uygulamasına yönlendirir.
+    val hedef = if (lat != 0.0 || lng != 0.0) "$lat,$lng" else Uri.encode(adres)
+    val url = "https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=$hedef"
+    harichiAc(context, Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+} // yolTarifiAc: "geo:" yalnızca konumu gösterdiği için Maps yön tarifi bağlantısı kullanılır.
 
 // Durakları sırayla içeren Google Maps yol tarifini açar (koordinatı olan duraklar).
 // shortcut: en fazla 9 ara durak (Maps URL sınırı); daha uzun rotada fazlası atlanır.

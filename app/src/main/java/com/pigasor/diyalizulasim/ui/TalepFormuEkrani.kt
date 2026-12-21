@@ -1,5 +1,17 @@
 package com.pigasor.diyalizulasim.ui
 
+import android.annotation.SuppressLint
+import android.view.ViewOutlineProvider
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.draw.clipToBounds
+import androidx.core.location.LocationManagerCompat
+import com.pigasor.diyalizulasim.data.TersAdres
+import com.pigasor.diyalizulasim.model.DiyalizMerkezi
+import org.osmdroid.views.overlay.Marker
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.selection.toggleable
 import android.Manifest
@@ -11,11 +23,7 @@ import android.preference.PreferenceManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.material3.FilterChip
 import android.widget.Toast
-import com.pigasor.diyalizulasim.data.Tekrar
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -72,13 +80,15 @@ import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.MapEventsOverlay
 
-// Merkez listesinde yoksa kullanıcının adı elle girmesini sağlayan seçenek.
-private const val MANUEL_MERKEZ = "Listede yok / elle gir"
+// Türkçe büyük/küçük harf karşılaştırması için.
+private val TR = java.util.Locale("tr", "TR")
+
+// İki yer adını Türkçe harf kurallarıyla büyük/küçük harf duyarsız karşılaştırır.
+private fun ayniAd(a: String, b: String): Boolean = a.trim().lowercase(TR) == b.trim().lowercase(TR)
 
 // Refakatçinin hasta ile yakınlık derecesi seçenekleri.
 internal val YAKINLIK_SECENEKLERI = listOf("Eş", "Çocuk", "Ebeveyn", "Kardeş", "Diğer")
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TalepFormuEkrani(
     onGeri: () -> Unit,
@@ -90,7 +100,6 @@ fun TalepFormuEkrani(
     var secilenIl by rememberSaveable { mutableStateOf<String?>(null) }
     var secilenIlce by rememberSaveable { mutableStateOf<String?>(null) }
     var secilenMerkez by rememberSaveable { mutableStateOf<String?>(null) }
-    var elleMerkez by rememberSaveable { mutableStateOf("") }
     var adres by rememberSaveable { mutableStateOf("") }
     var adresEnlem by rememberSaveable { mutableStateOf(0.0) }
     var adresBoylam by rememberSaveable { mutableStateOf(0.0) }
@@ -104,9 +113,6 @@ fun TalepFormuEkrani(
     var oncelikAdi by rememberSaveable { mutableStateOf(OncelikKategorisi.NONE.name) }
     var not by rememberSaveable { mutableStateOf("") }
     var mesaj by rememberSaveable { mutableStateOf("") }
-    var tekrarla by rememberSaveable { mutableStateOf(false) }
-    var tekrarGunleri by rememberSaveable { mutableStateOf("") } // ISO gün rakamları, ör. "135".
-    var tekrarHafta by rememberSaveable { mutableStateOf(4) }
     val oncelik = OncelikKategorisi.valueOf(oncelikAdi)
 
     val formViewModel: TalepFormuViewModel = viewModel()
@@ -114,15 +120,13 @@ fun TalepFormuEkrani(
     val context = LocalContext.current
     val iller = remember(context) { YerVerisi.illeriYukle(context) }
     val ilceler = iller.firstOrNull { it.il == secilenIl }?.ilceler.orEmpty()
-    val ilgiliMerkezler = durum.merkezler.filter { it.il == secilenIl && it.ilce == secilenIlce }
-    val manuelMerkezGerekli = ilgiliMerkezler.isEmpty() || secilenMerkez == MANUEL_MERKEZ
-    val secilenMerkezAdi = secilenMerkez
-    val secilenMerkezVerisi = ilgiliMerkezler.firstOrNull { it.ad == secilenMerkezAdi }
-    val merkezAdi = if (secilenMerkezAdi != null && secilenMerkezAdi != MANUEL_MERKEZ) {
-        secilenMerkezAdi
-    } else {
-        Guvenlik.metniTemizle(elleMerkez)
+    val hastaneler = remember(context) { YerVerisi.hastaneleriYukle(context) }
+    // Kapasitesi tanımlı merkezler (Firestore/demo) önce gelir; ardından Türkiye'deki tüm hastaneler.
+    val tumMerkezler = remember(durum.merkezler, hastaneler) {
+        (durum.merkezler + hastaneler).distinctBy { it.ad.lowercase(TR) }
     }
+    val secilenMerkezVerisi = tumMerkezler.firstOrNull { it.ad == secilenMerkez }
+    val merkezAdi = secilenMerkez.orEmpty()
     val merkezKapasitesi = durum.merkezler
         .firstOrNull { it.ad == merkezAdi }
         ?.kapasitePerSeans ?: 0
@@ -136,15 +140,8 @@ fun TalepFormuEkrani(
         tarihRakam.length == 8 && saatRakam.length == 4 &&
         !Guvenlik.tarihSaatGelecekteMi(tarihRakam, saatRakam)
 
-    val tekrarTarihleri = if (tekrarla && isoTarih != null) {
-        Tekrar.tarihler(isoTarih, tekrarGunleri.map { it.digitToInt() }.toSet(), tekrarHafta)
-    } else {
-        emptyList()
-    } // Tekrar açıksa oluşturulacak tüm seans tarihleri.
-
     LaunchedEffect(durum.basarili) {
         if (durum.basarili) {
-            durum.tekrarOzeti?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
             onKaydedildi()
             formViewModel.basariTuketildi()
         }
@@ -158,15 +155,6 @@ fun TalepFormuEkrani(
             saat = gorunenSaat.orEmpty()
         )
     } // LaunchedEffect: merkez/tarih/saat değiştikçe doluluk özetini günceller.
-
-    LaunchedEffect(secilenIl, secilenIlce) {
-        val il = secilenIl
-        val ilce = secilenIlce
-        if (il != null && ilce != null) {
-            delay(800)
-            formViewModel.merkezleriAra(il, ilce)
-        }
-    } // LaunchedEffect: hızlı il/ilçe değişimlerinde önceki aramayı iptal eder, OSM'ye tek istek atar.
 
     Column(
         modifier = Modifier
@@ -203,10 +191,11 @@ fun TalepFormuEkrani(
             modifier = Modifier.fillMaxWidth()
         ) // Tarih alanı: kullanıcı bitişik 8 rakam yazar, ekranda otomatik GG.AA.YYYY görünür.
 
-        if (tarihHatasi != null) {
+        val cokIleri = isoTarih != null && tarihHatasi == null && Guvenlik.tarihCokIleriMi(isoTarih)
+        if (tarihHatasi != null || cokIleri) {
             Spacer(Modifier.height(4.dp))
             Text(
-                text = tarihHatasi,
+                text = tarihHatasi ?: "Seans tarihi en fazla 1 yıl sonrası olabilir.",
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodySmall
             )
@@ -278,6 +267,32 @@ fun TalepFormuEkrani(
 
         Spacer(Modifier.height(16.dp))
 
+        OutlinedTextField(
+            value = adres,
+            onValueChange = { adres = it },
+            label = { Text("Alınacağı adres") },
+            modifier = Modifier.fillMaxWidth()
+        ) // Adres alanı: elle girilebilir veya haritadan seçilebilir.
+
+        Spacer(Modifier.height(8.dp))
+
+        OutlinedButton(
+            onClick = { haritaAcik = true },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Haritadan adres seç")
+        } // Harita: seçilen nokta Nominatim ile adrese çevrilir.
+
+        if (adresEnlem != 0.0 || adresBoylam != 0.0) {
+            Text(
+                text = "Seçilen konum: %.5f, %.5f".format(adresEnlem, adresBoylam),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        Spacer(Modifier.height(16.dp))
+
         SecimMenusu(
             etiket = "İl",
             secilen = secilenIl,
@@ -285,10 +300,8 @@ fun TalepFormuEkrani(
             onSecim = { secilen ->
                 secilenIl = secilen
                 secilenIlce = null
-                secilenMerkez = null
-                elleMerkez = ""
             }
-        ) // İl menüsü: 81 ilden birini seçtirir; değişince ilçe ve merkez sıfırlanır.
+        ) // İl menüsü: haritadan adres seçilince otomatik dolar; elle de değiştirilebilir.
 
         Spacer(Modifier.height(12.dp))
 
@@ -296,60 +309,19 @@ fun TalepFormuEkrani(
             etiket = "İlçe",
             secilen = secilenIlce,
             secenekler = ilceler,
-            onSecim = { secilen ->
-                secilenIlce = secilen
-                secilenMerkez = null
-                elleMerkez = ""
-            },
+            onSecim = { secilenIlce = it },
             enabled = secilenIl != null
         ) // İlçe menüsü: seçilen ile bağlı ilçeleri gösterir.
 
         Spacer(Modifier.height(12.dp))
 
-        if (durum.merkezAramaYukleniyor) {
-            Text(
-                text = "Merkezler aranıyor...",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Spacer(Modifier.height(4.dp))
-        } // Arama durumu: Places isteği sürerken kullanıcıya bilgi verir.
-
-        durum.merkezAramaHatasi?.let { hata ->
-            Text(
-                text = "Merkez araması: $hata",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error
-            )
-            Spacer(Modifier.height(4.dp))
-        } // Arama hatası: API anahtarı, kota veya bağlantı sorununu gösterir.
-
-        if (ilgiliMerkezler.isNotEmpty()) {
-            SecimMenusu(
-                etiket = "Diyaliz merkezi",
-                secilen = secilenMerkez,
-                secenekler = ilgiliMerkezler.map { it.ad } + MANUEL_MERKEZ,
-                onSecim = { secilenMerkez = it },
-                enabled = secilenIlce != null
-            ) // Merkez menüsü: seçilen ilçedeki merkezleri ve elle giriş seçeneğini sunar.
-        } else if (secilenIlce != null) {
-            Text(
-                text = "Bu ilçede kayıtlı merkez yok. Merkez adını aşağıya elle girebilirsiniz.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            ) // Bilgi: merkez listesi boşsa kullanıcıyı elle girişe yönlendirir.
-        } // Merkez seçimi veya bilgilendirme gösterilir.
-
-        if (manuelMerkezGerekli) {
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = elleMerkez,
-                onValueChange = { elleMerkez = it },
-                label = { Text("Merkez adı (elle)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            ) // Elle merkez alanı: listede olmayan merkezlerin adının yazılmasını sağlar.
-        } // Merkez listede yoksa veya elle giriş seçildiyse gösterilir.
+        MerkezSecici(
+            secilen = secilenMerkez,
+            merkezler = tumMerkezler,
+            enlem = adresEnlem,
+            boylam = adresBoylam,
+            onSecim = { secilenMerkez = it }
+        ) // Hastane/merkez: aranabilir liste; elle yazılmaz.
 
         if (merkezAdi.isNotBlank() && merkezKapasitesi > 0) {
             Spacer(Modifier.height(8.dp))
@@ -412,32 +384,6 @@ fun TalepFormuEkrani(
 
         Spacer(Modifier.height(12.dp))
 
-        OutlinedTextField(
-            value = adres,
-            onValueChange = { adres = it },
-            label = { Text("Alınacağı adres") },
-            modifier = Modifier.fillMaxWidth()
-        ) // Adres alanı: elle girilebilir veya haritadan seçilebilir.
-
-        Spacer(Modifier.height(8.dp))
-
-        OutlinedButton(
-            onClick = { haritaAcik = true },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Haritadan adres seç")
-        } // Harita: seçilen nokta Nominatim ile adrese çevrilir.
-
-        if (adresEnlem != 0.0 || adresBoylam != 0.0) {
-            Text(
-                text = "Seçilen konum: %.5f, %.5f".format(adresEnlem, adresBoylam),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-
-        Spacer(Modifier.height(16.dp))
-
         AyarSatiri(
             etiket = "Gidiş-dönüş gerekli",
             secili = gidisDonus,
@@ -445,55 +391,16 @@ fun TalepFormuEkrani(
         ) // Gidiş-dönüş ihtiyacı.
 
         AyarSatiri(
-            etiket = "Her hafta tekrarla",
-            secili = tekrarla,
-            onDegisim = { tekrarla = it }
-        ) // Tekrarlayan talep: diyaliz genelde haftada birkaç gün aynı saatte yapılır.
-
-        if (tekrarla) {
-            Text("Tekrar günleri", style = MaterialTheme.typography.bodyMedium)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val baslangicGunu = isoTarih?.let { Tekrar.isoGun(it) }
-                Tekrar.GUN_KISALTMALARI.forEachIndexed { i, kisaltma ->
-                    val gun = (i + 1).toString()
-                    FilterChip(
-                        // Seans tarihinin günü her zaman dahildir; çip bunu seçili göstererek açıkça belirtir.
-                        selected = gun in tekrarGunleri || i + 1 == baslangicGunu,
-                        onClick = {
-                            tekrarGunleri = if (gun in tekrarGunleri) tekrarGunleri.replace(gun, "")
-                            else tekrarGunleri + gun
-                        },
-                        label = { Text(kisaltma) }
-                    )
-                }
-            } // Haftanın günleri; seçilen tarih her zaman dahil edilir.
-            Text("Kaç hafta?", style = MaterialTheme.typography.bodyMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                (1..Tekrar.MAKS_HAFTA).forEach { h ->
-                    FilterChip(
-                        selected = tekrarHafta == h,
-                        onClick = { tekrarHafta = h },
-                        label = { Text("$h hafta") }
-                    )
-                }
-            } // Hafta sayısı.
-            Text(
-                text = if (tekrarTarihleri.isEmpty()) {
-                    "Önce geçerli bir seans tarihi girin."
-                } else {
-                    "${tekrarTarihleri.size} talep oluşturulacak: " +
-                        tekrarTarihleri.joinToString(", ") { Guvenlik.tarihIsoDanTurkce(it) }
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            ) // Önizleme: kullanıcı kaydetmeden hangi tarihlerin oluşacağını görür.
-        } // Tekrar ayarları.
-
-        AyarSatiri(
             etiket = "Refakatçi gerekli",
             secili = refakat,
             onDegisim = { refakat = it }
         ) // Refakatçi ihtiyacı; araç kapasitesi kontrolünde kullanılacak.
+        Text(
+            text = "Hastaya yolculukta eşlik edecek kişi. Araçta yer ayrılır (kapasite kontrolü) " +
+                "ve görevli gerektiğinde refakatçiyi arayabilir.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        ) // Refakatçi seçeneğinin ne işe yaradığını açıklar.
 
         if (refakat) {
             Spacer(Modifier.height(8.dp))
@@ -589,6 +496,8 @@ fun TalepFormuEkrani(
                             mesaj = saatHatasi
                         isoTarih == null ->
                             mesaj = "Tarihi 8 rakam olarak girin (GGAAYYYY)."
+                        Guvenlik.tarihCokIleriMi(isoTarih) ->
+                            mesaj = "Seans tarihi en fazla 1 yıl sonrası olabilir."
                         gorunenSaat == null ->
                             mesaj = "Saati 4 rakam olarak girin (SSDD)."
                         !seansSuresiGecerli ->
@@ -597,7 +506,7 @@ fun TalepFormuEkrani(
                         !Guvenlik.tarihSaatGelecekteMi(tarihRakam, saatRakam) ->
                             mesaj = "Geçmiş bir tarih/saat için talep oluşturamazsınız."
                         !Guvenlik.metinGecerliMi(merkezAdi, Guvenlik.MAKS_MERKEZ_UZUNLUGU) ->
-                            mesaj = "Diyaliz merkezini seçin veya adını girin."
+                            mesaj = "Hastaneyi / diyaliz merkezini listeden seçin."
                         !Guvenlik.metinGecerliMi(temizAdres, Guvenlik.MAKS_ADRES_UZUNLUGU) ->
                             mesaj = "Alınacağı adresi girin."
                         refakat && !Guvenlik.metinGecerliMi(
@@ -629,8 +538,7 @@ fun TalepFormuEkrani(
                             refakatciYakinlik = refakatciYakinlik.orEmpty(),
                             tekerlekli = tekerlekli,
                             oncelik = oncelik,
-                            not = temizNot,
-                            tekrarTarihleri = tekrarTarihleri
+                            not = temizNot
                         )
                     }
                 },
@@ -662,11 +570,22 @@ fun TalepFormuEkrani(
                 (secilenMerkezVerisi?.enlem ?: 0.0) == 0.0 &&
                 secilenIl != null &&
                 secilenIlce != null,
+            baslangicSecili = adresEnlem != 0.0 || adresBoylam != 0.0,
             onAdresSec = { secilenAdres, enlem, boylam ->
                 adres = secilenAdres
                 adresEnlem = enlem
                 adresBoylam = boylam
                 haritaAcik = false
+            },
+            onIlIlce = { ilAdaylari, ilceAdaylari ->
+                // Haritadaki noktanın il/ilçesi menülerdeki adlarla eşleştirilir.
+                val il = iller.firstOrNull { veri -> ilAdaylari.any { ayniAd(it, veri.il) } }
+                if (il != null) {
+                    secilenIl = il.il
+                    secilenIlce = ilceAdaylari.firstNotNullOfOrNull { aday ->
+                        il.ilceler.firstOrNull { ayniAd(aday, it) }
+                    } ?: il.ilceler.firstOrNull { ayniAd(it, "Merkez") }
+                }
             },
             onKapat = { haritaAcik = false }
         )
@@ -726,7 +645,113 @@ private fun AyarSatiri(
     } // Ayar satırı: metin ile anahtarı yan yana gösterir.
 } // AyarSatiri: refakat/tekerlekli sandalye gibi ikili seçenekleri gösterir.
 
-// OSM haritasından adres ve koordinat seçimini sağlar; tek seferlik konum alır.
+// Türkiye'deki hastaneler ve kapasitesi tanımlı merkezler arasında arama yaparak seçim yaptırır.
+// Adres konumu biliniyorsa en yakın hastaneler önce listelenir.
+@Composable
+private fun MerkezSecici(
+    secilen: String?,
+    merkezler: List<DiyalizMerkezi>,
+    enlem: Double,
+    boylam: Double,
+    onSecim: (String) -> Unit
+) {
+    var acik by remember { mutableStateOf(false) }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(text = "Hastane / diyaliz merkezi", style = MaterialTheme.typography.labelLarge)
+        Spacer(Modifier.height(4.dp))
+        OutlinedButton(onClick = { acik = true }, modifier = Modifier.fillMaxWidth()) {
+            Text(text = secilen ?: "Listeden seçin")
+        }
+    }
+    if (!acik) return
+
+    var arama by remember { mutableStateOf("") }
+    val konumVar = enlem != 0.0 || boylam != 0.0
+    val sonuclar = remember(arama, merkezler, enlem, boylam) {
+        val sorgu = arama.trim().lowercase(TR)
+        merkezler
+            .filter {
+                sorgu.isEmpty() || it.ad.lowercase(TR).contains(sorgu) ||
+                    it.il.lowercase(TR).contains(sorgu) || it.ilce.lowercase(TR).contains(sorgu)
+            }
+            .let { liste ->
+                if (konumVar) {
+                    liste.sortedBy { mesafeKm(enlem, boylam, it.enlem, it.boylam) }
+                } else {
+                    liste.sortedBy { it.ad.lowercase(TR) }
+                }
+            }
+            .take(200) // shortcut: ilk 200 sonuç gösterilir; arama daraltılarak diğerlerine ulaşılır.
+    }
+    AlertDialog(
+        onDismissRequest = { acik = false },
+        title = { Text("Hastane seçin") },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = arama,
+                    onValueChange = { arama = it },
+                    label = { Text("Ara (hastane, il, ilçe)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                ) // Yalnızca arama yazılır; merkez adı elle girilmez.
+                Text(
+                    text = if (konumVar) "Adresinize en yakın olanlar önce." else
+                        "Haritadan adres seçerseniz en yakınlar önce gelir.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 4.dp)
+                )
+                LazyColumn(modifier = Modifier.heightIn(max = 400.dp)) {
+                    items(sonuclar, key = { it.ad }) { merkez ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onSecim(merkez.ad)
+                                    acik = false
+                                }
+                                .padding(vertical = 8.dp)
+                        ) {
+                            Text(merkez.ad, style = MaterialTheme.typography.bodyMedium)
+                            val ayrinti = buildList {
+                                listOf(merkez.ilce, merkez.il).filter { it.isNotBlank() }
+                                    .joinToString(", ").takeIf { it.isNotBlank() }?.let(::add)
+                                if (konumVar && (merkez.enlem != 0.0 || merkez.boylam != 0.0)) {
+                                    add("%.1f km".format(mesafeKm(enlem, boylam, merkez.enlem, merkez.boylam)))
+                                }
+                                if (merkez.kapasitePerSeans > 0) add("kapasite ${merkez.kapasitePerSeans}/seans")
+                            }.joinToString(" • ")
+                            if (ayrinti.isNotBlank()) {
+                                Text(
+                                    ayrinti,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        HorizontalDivider()
+                    }
+                }
+                if (sonuclar.isEmpty()) {
+                    Text("Sonuç yok.", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { acik = false }) { Text("Kapat") } }
+    )
+} // MerkezSecici: üstünde arama kutusu olan, elle yazım gerektirmeyen hastane listesi.
+
+// İki koordinat arasındaki kuş uçuşu mesafe (km).
+private fun mesafeKm(e1: Double, b1: Double, e2: Double, b2: Double): Double {
+    if (e2 == 0.0 && b2 == 0.0) return Double.MAX_VALUE
+    val sonuc = FloatArray(1)
+    Location.distanceBetween(e1, b1, e2, b2, sonuc)
+    return sonuc[0] / 1000.0
+} // mesafeKm: hastaneleri adrese yakınlığa göre sıralar.
+
+// OSM haritasından adres ve koordinat seçimini sağlar; seçilen nokta raptiyeyle işaretlenir.
+@SuppressLint("MissingPermission")
 @Composable
 internal fun HaritaSecDiyalogu(
     baslangicEnlem: Double,
@@ -735,14 +760,24 @@ internal fun HaritaSecDiyalogu(
     ilce: String,
     ilIlceyeOdaklan: Boolean,
     onAdresSec: (String, Double, Double) -> Unit,
-    onKapat: () -> Unit
+    onKapat: () -> Unit,
+    baslangicSecili: Boolean = false,
+    onIlIlce: (List<String>, List<String>) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val repo = remember { OpenStreetMapRepository() }
     val scope = rememberCoroutineScope()
-    var nokta by remember { mutableStateOf(GeoPoint(baslangicEnlem, baslangicBoylam)) }
+    val baslangic = if (baslangicEnlem != 0.0 || baslangicBoylam != 0.0) {
+        GeoPoint(baslangicEnlem, baslangicBoylam)
+    } else {
+        GeoPoint(39.933, 32.858) // Konum yoksa Ankara merkezinden başlar.
+    }
+    var merkez by remember { mutableStateOf(baslangic) }
+    var secilenNokta by remember { mutableStateOf(if (baslangicSecili) baslangic else null) }
     var adres by remember { mutableStateOf("") }
+    var adresAdaylari by remember { mutableStateOf<TersAdres?>(null) }
     var yukleniyor by remember { mutableStateOf(false) }
+    var konumAraniyor by remember { mutableStateOf(false) }
     var hata by remember { mutableStateOf<String?>(null) }
     val locationManager = remember {
         context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
@@ -755,7 +790,7 @@ internal fun HaritaSecDiyalogu(
         if (ilIlceyeOdaklan && il.isNotBlank() && ilce.isNotBlank()) {
             repo.konumAra(il, ilce).fold(
                 onSuccess = { (enlem, boylam) ->
-                    nokta = GeoPoint(enlem, boylam)
+                    merkez = GeoPoint(enlem, boylam)
                     merkezBilgisi = "$ilce, $il"
                 },
                 onFailure = {
@@ -770,15 +805,25 @@ internal fun HaritaSecDiyalogu(
             yukleniyor = true
             hata = null
             repo.adresTersineCevir(hedef.latitude, hedef.longitude).fold(
-                onSuccess = { adres = it },
+                onSuccess = {
+                    adres = it.adres
+                    adresAdaylari = it
+                },
                 onFailure = {
                     adres = ""
+                    adresAdaylari = null
                     hata = it.message
                 }
             )
             yukleniyor = false
         }
-    } // adresGetir: seçilen koordinatı Nominatim ile adrese çevirir.
+    } // adresGetir: seçilen koordinatı Nominatim ile adrese ve il/ilçeye çevirir.
+
+    fun noktaSec(nokta: GeoPoint, ortala: Boolean) {
+        secilenNokta = nokta
+        if (ortala) merkez = nokta
+        adresGetir(nokta)
+    } // noktaSec: raptiyeyi taşır ve adresi yeniler.
 
     fun izinVarMi(): Boolean {
         return ContextCompat.checkSelfPermission(
@@ -794,25 +839,53 @@ internal fun HaritaSecDiyalogu(
     fun sonKonum(): Location? {
         if (!izinVarMi()) return null
         return runCatching {
-            locationManager?.getLastKnownLocation(LocationManager.GPS_PROVIDER)
-                ?: locationManager?.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+            listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+                .mapNotNull { locationManager?.getLastKnownLocation(it) }
+                .maxByOrNull { it.time }
         }.getOrNull()
-    } // sonKonum: canlı takip değil, cihazın bilinen son konumunu kullanır.
+    } // sonKonum: cihazın bildiği en yeni konum.
 
-    fun konumdanSec(konum: Location?) {
-        if (konum == null) {
-            hata = "Son konum bulunamadı; haritadan bir noktaya dokunun."
+    // Önbellekte taze konum yoksa cihazdan tek seferlik güncel konum ister (ilk açılışta da çalışır).
+    fun guncelKonumIste() {
+        val lm = locationManager
+        if (lm == null || !izinVarMi()) {
+            hata = "Konum alınamadı; haritadan bir noktaya dokunun."
             return
         }
-        nokta = GeoPoint(konum.latitude, konum.longitude)
-        adresGetir(nokta)
-    } // konumdanSec: son konumu haritaya ve adres alanına taşır.
+        val bilinen = sonKonum()
+        if (bilinen != null && System.currentTimeMillis() - bilinen.time < 2 * 60 * 1000) {
+            noktaSec(GeoPoint(bilinen.latitude, bilinen.longitude), ortala = true)
+            return
+        }
+        val saglayici = listOf(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)
+            .firstOrNull { runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) }
+        if (saglayici == null) {
+            hata = "Telefonun konum servisi kapalı. Açıp tekrar deneyin."
+            return
+        }
+        konumAraniyor = true
+        hata = null
+        LocationManagerCompat.getCurrentLocation(
+            lm,
+            saglayici,
+            null as android.os.CancellationSignal?,
+            ContextCompat.getMainExecutor(context)
+        ) { konum ->
+            konumAraniyor = false
+            val sonuc = konum ?: sonKonum()
+            if (sonuc == null) {
+                hata = "Konum bulunamadı; haritadan bir noktaya dokunun."
+            } else {
+                noktaSec(GeoPoint(sonuc.latitude, sonuc.longitude), ortala = true)
+            }
+        }
+    } // guncelKonumIste: getLastKnownLocation boş dönse bile konumu bulur.
 
     val izinLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { sonuc ->
         if (sonuc.values.any { it }) {
-            konumdanSec(sonKonum())
+            guncelKonumIste()
         } else {
             hata = "Konum izni verilmedi; haritadan seçebilirsiniz."
         }
@@ -827,18 +900,24 @@ internal fun HaritaSecDiyalogu(
                 )
             )
         } else {
-            konumdanSec(sonKonum())
+            guncelKonumIste()
         }
-    } // konumAl: izin varsa son konumu seçer, yoksa izin ister.
+    } // konumAl: izin varsa güncel konumu bulur, yoksa izin ister.
 
     AlertDialog(
         onDismissRequest = onKapat,
         title = { Text("Haritadan adres seç") },
         text = {
             Column {
-                Box(modifier = Modifier.fillMaxWidth().height(260.dp)) {
+                // clipToBounds + clipToOutline: harita yakınlaştırılırken alttaki yazıların üstüne taşmaz.
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(260.dp)
+                        .clipToBounds()
+                ) {
                     AndroidView(
-                        modifier = Modifier.fillMaxWidth().height(260.dp),
+                        modifier = Modifier.fillMaxSize(),
                         factory = { ctx ->
                             OsmConfiguration.getInstance().load(
                                 ctx,
@@ -846,16 +925,17 @@ internal fun HaritaSecDiyalogu(
                             )
                             OsmConfiguration.getInstance().userAgentValue = ctx.packageName
                             MapView(ctx).apply {
+                                clipToOutline = true
+                                outlineProvider = ViewOutlineProvider.BOUNDS
                                 setTileSource(TileSourceFactory.MAPNIK)
                                 setMultiTouchControls(true)
-                                controller.setZoom(14.0)
-                                controller.setCenter(nokta)
+                                controller.setZoom(15.0)
+                                controller.setCenter(merkez)
                                 overlays.add(
                                     MapEventsOverlay(
                                         object : MapEventsReceiver {
                                             override fun singleTapConfirmedHelper(p: GeoPoint): Boolean {
-                                                nokta = p
-                                                adresGetir(p)
+                                                noktaSec(p, ortala = false)
                                                 return true
                                             }
 
@@ -863,10 +943,24 @@ internal fun HaritaSecDiyalogu(
                                         }
                                     )
                                 )
+                                overlays.add(
+                                    Marker(this).apply {
+                                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                                        title = "Seçilen konum"
+                                        setVisible(false)
+                                    }
+                                )
                             }
                         },
                         update = { map ->
-                            map.controller.setCenter(nokta)
+                            map.controller.animateTo(merkez)
+                            val raptiye = map.overlays.filterIsInstance<Marker>().firstOrNull()
+                            val nokta = secilenNokta
+                            if (raptiye != null) {
+                                if (nokta != null) raptiye.position = nokta
+                                raptiye.setVisible(nokta != null)
+                            }
+                            map.invalidate()
                         }
                     )
                 }
@@ -881,6 +975,7 @@ internal fun HaritaSecDiyalogu(
                 Spacer(Modifier.height(8.dp))
                 Text(
                     text = when {
+                        konumAraniyor -> "Konumunuz aranıyor..."
                         yukleniyor -> "Adres alınıyor..."
                         adres.isNotBlank() -> adres
                         else -> "Haritada bir noktaya dokunun."
@@ -895,10 +990,13 @@ internal fun HaritaSecDiyalogu(
                     )
                 }
                 Row {
-                    TextButton(onClick = { konumAl() }) {
-                        Text("Konumumu kullan")
+                    TextButton(onClick = { konumAl() }, enabled = !konumAraniyor) {
+                        Text("Konumumu bul")
                     }
-                    TextButton(onClick = { adresGetir(nokta) }) {
+                    TextButton(
+                        onClick = { secilenNokta?.let { adresGetir(it) } },
+                        enabled = secilenNokta != null
+                    ) {
                         Text("Adresi yenile")
                     }
                 }
@@ -907,11 +1005,13 @@ internal fun HaritaSecDiyalogu(
         confirmButton = {
             TextButton(
                 onClick = {
-                    if (adres.isNotBlank()) {
+                    val nokta = secilenNokta
+                    if (adres.isNotBlank() && nokta != null) {
+                        adresAdaylari?.let { onIlIlce(it.ilAdaylari, it.ilceAdaylari) }
                         onAdresSec(adres, nokta.latitude, nokta.longitude)
                     }
                 },
-                enabled = adres.isNotBlank() && !yukleniyor
+                enabled = adres.isNotBlank() && secilenNokta != null && !yukleniyor
             ) {
                 Text("Bu adresi kullan")
             }
@@ -922,4 +1022,4 @@ internal fun HaritaSecDiyalogu(
             }
         }
     )
-} // HaritaSecDiyalogu: OSM haritası, son konum ve ters geocoding'i tek akışta sunar.
+} // HaritaSecDiyalogu: OSM haritası, raptiye, güncel konum ve ters geocoding'i tek akışta sunar.

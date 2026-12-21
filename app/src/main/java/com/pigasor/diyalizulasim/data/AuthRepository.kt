@@ -41,12 +41,34 @@ class AuthRepository(
             val uid = auth.currentUser?.uid ?: return Result.failure(Exception("Oturum bulunamadı."))
             firestore.collection("users").document(uid)
                 .update(mapOf("name" to ad, "phone" to telefon)).await()
-            kullaniciGetir(uid)?.let { Result.success(it) }
+            val guncel = kullaniciGetir(uid)
+            if (guncel?.role == UserRole.PATIENT) {
+                // Görevlinin "Hastayı ara" düğmesi açık taleplerdeki numarayı kullanır.
+                runCatching { acikTaleplereTelefonYaz(uid, telefon) }
+            }
+            guncel?.let { Result.success(it) }
                 ?: Result.failure(Exception("Profil okunamadı."))
         } catch (e: Exception) {
             Result.failure(Exception("Profil kaydedilemedi. Lütfen tekrar deneyin."))
         }
     } // profilGuncelle: users/{uid} belgesinde yalnızca name ve phone alanlarını yazar.
+
+    // Hastanın bitmemiş taleplerindeki telefon numarasını profiliyle eşitler.
+    private suspend fun acikTaleplereTelefonYaz(uid: String, telefon: String) {
+        val talepler = firestore.collection("transportRequests")
+            .whereEqualTo("patientId", uid).get().await()
+        val batch = firestore.batch()
+        talepler.documents
+            .filter { it.getString("status") !in listOf("DROPPED_HOME", "CANCELLED") }
+            .filter { it.getString("patientPhone") != telefon }
+            .forEach {
+                batch.update(
+                    it.reference,
+                    mapOf("patientPhone" to telefon, "updatedAt" to System.currentTimeMillis())
+                )
+            }
+        batch.commit().await()
+    } // acikTaleplereTelefonYaz: profil telefonu değişince görevlinin araması güncel kalır.
 
     // Firebase'in hazır şifre sıfırlama e-postasını gönderir.
     suspend fun sifreSifirla(email: String): Result<Unit> {
@@ -207,7 +229,7 @@ class AuthRepository(
     } // rolGuncelle: rol ve personel bağlantısını tek seferde (batch) yazar.
 
     // UID ile Firestore profilini okur; belge yoksa null döndürür.
-    private suspend fun kullaniciGetir(uid: String): AppUser? {
+    suspend fun kullaniciGetir(uid: String): AppUser? {
         val belge = firestore.collection("users").document(uid).get().await()
         if (!belge.exists()) return null
         return belge.toAppUser()
