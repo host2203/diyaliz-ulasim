@@ -1353,12 +1353,15 @@ class TransportRepository(
                 val yeniSlotRef = yeniSlotId?.let {
                     firestore.collection("slotAvailability").document(it)
                 }
-                val eskiSlot = eskiSlotRef?.let { islem.get(it) }
-                val yeniSlot = yeniSlotRef?.let { islem.get(it) }
-                if (merkezKapasitesi > 0 &&
+                // Aynı belgeyi iki kez okumak (özellikle belge yoksa) transaction'ı
+                // "Document version changed between two reads" hatasıyla düşürür; bu yüzden
+                // sayaçlar yalnızca seans dilimi gerçekten değişiyorsa ve birer kez okunur.
+                val slotTasinir = merkezKapasitesi > 0 &&
                     eskiSlotRef != null && yeniSlotRef != null &&
                     eskiSlotId != yeniSlotId
-                ) {
+                val eskiSlot = if (slotTasinir) eskiSlotRef?.let { islem.get(it) } else null
+                val yeniSlot = if (slotTasinir) yeniSlotRef?.let { islem.get(it) } else null
+                if (slotTasinir && eskiSlotRef != null && yeniSlotRef != null) {
                     if (eskiSlot?.exists() == true) {
                         val eskiDolu = (eskiSlot.get("booked") as? Number)?.toInt() ?: 0
                         if (eskiDolu > 0) {
